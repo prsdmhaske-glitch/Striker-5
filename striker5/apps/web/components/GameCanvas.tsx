@@ -167,6 +167,7 @@ function SetupScreen({ mode, sound, progress, onStart, onExit }: {
       homeSquad: squad,
       awaySquad: pickAwaySquad(new Set(squadIds)),
     });
+    window.setTimeout(() => document.getElementById('match')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
 
   return (
