@@ -223,3 +223,15 @@
   .minimap{width:150px;bottom:44px}
   .play-route .game-hud{display:none}
 }
+
+/* ===== iOS Safari touch hardening (v2027.01.01-2143) ===== */
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.joystick,.touch-actions{z-index:10}
+.touch-actions{pointer-events:none}
+.touch-btn{pointer-events:auto}
+.play-route .game-hud{pointer-events:none}
+.settings-overlay{z-index:12}
+.play-route .setup-actions{pointer-events:none}
+.play-route .setup-actions>*{pointer-events:auto}
+.play-route .setup-shell{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
+.icon-action,.ghost-btn,.primary-btn,.chip,.club-pick,.char-card,.mode-pick{min-height:44px}

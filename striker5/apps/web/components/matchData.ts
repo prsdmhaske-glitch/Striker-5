@@ -1,3 +1,5 @@
+export const BUILD_STAMP = 'v2027.01.01-2143';
+
 // Original fictional clubs and anime-inspired striker characters for Striker 5.
 // Every name, look and trait here is original to this game.
 

@@ -10,6 +10,10 @@ export class SoundEngine {
   volume = 0.9;
 
   unlock() {
+    try { this.unlockInner(); } catch { /* audio must never break input */ }
+  }
+
+  private unlockInner() {
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -19,7 +23,7 @@ export class SoundEngine {
       this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
     this.startCrowd();
   }
 

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import {
   ARCHETYPES, CHARACTERS, CLUBS, DIFFICULTY_SETTINGS, FORMATIONS, GAME_MODES,
   type Archetype, type Character, type Club, type Difficulty, type Formation,
-  type GameMode, type MatchConfig, type Weather,
+  BUILD_STAMP, type GameMode, type MatchConfig, type Weather,
 } from './matchData';
 import {
   ACHIEVEMENTS, UNLOCKS, dailyChallenge, levelFromXp, xpForLevel, type Progress,
@@ -101,7 +101,7 @@ export function SetupScreen({ mode, sound, progress, onStart, onExit, onFullscre
     <section className="game-shell setup-shell" aria-label="Match setup">
       <div className="game-head">
         <div>
-          <small>{mode} · TEAM SELECTION</small>
+          <small>{mode} · TEAM SELECTION · {BUILD_STAMP}</small>
           <h2>BUILD YOUR <span>EGOIST FIVE</span></h2>
         </div>
         <div className="game-head-btns">

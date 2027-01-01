@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ARCHETYPES, CLUBS, DEFAULT_SETTINGS, DIFFICULTY_SETTINGS, FORMATIONS,
+  ARCHETYPES, BUILD_STAMP, CLUBS, DEFAULT_SETTINGS, DIFFICULTY_SETTINGS, FORMATIONS,
   type CameraMode, type GameSettings, type MatchConfig, type QualityMode,
 } from './matchData';
 import {
@@ -18,9 +18,7 @@ import {
 import { SetupScreen } from './SetupScreen';
 import { MatchSettings } from './MatchSettings';
 import { StrikerRenderer } from './threeRenderer';
-// striker characters, analogue controls and generated WebAudio sound.
 
-// ============================ MATCH ============================
 
 type Actions = {
   pass: () => void; through: () => void; skill: () => void; switchPlayer: () => void;
@@ -143,7 +141,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
     const highlights: string[] = [];
     const tendencies = { sprint: 0, skill: 0, passUp: 0, passDown: 0, shotUp: 0, shotDown: 0, play: 0 };
     const skillCds: Record<string, number> = {};
-    // replay ring buffer (positions sampled every 0.1s, ~6s)
     type Snap = { ball: { x: number; y: number; z: number }; home: Array<{ x: number; y: number; face: 1 | -1 }>; away: Array<{ x: number; y: number; face: 1 | -1 }> };
     let snapshots: Snap[] = [];
     let snapTimer = 0;
@@ -180,7 +177,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
     let lastSecondShown = -1;
     let pensMsgTimer = 0;
 
-    // Precomputed crowd (seeded so it does not flicker).
     let seed = 42;
     const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const crowdColors = ['#f8fafc', config.homeClub.accent, config.awayClub.accent, '#fbbf24', '#38bdf8', '#f472b6', '#a3e635'];
@@ -243,13 +239,10 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       const braking = desSpeed < curSpeed * 0.72;
       const align = curSpeed > 20 && desSpeed > 20
         ? (p.vx * desVx + p.vy * desVy) / (curSpeed * desSpeed) : 1;
-      // Launch curve: gentle first step, strongest mid-acceleration,
-      // feathered as target speed is reached. Reversals cost the most.
       const ratio = clamp(curSpeed / Math.max(60, desSpeed), 0, 1);
       const curve = braking ? 1.28 : 0.58 + Math.sin(Math.min(1, ratio) * Math.PI) * 0.62;
       const turnCost = clamp(0.42 + align * 0.58, 0.24, 1);
       const effAccel = accel * curve * (braking ? 1 : turnCost) * (p.stumbleT > 0 ? 0.45 : 1);
-      // Smooth approach caps the final snap into the desired velocity.
       const maxDelta = Math.min(effAccel * dt, dv * Math.min(1, dt * 7.5) + effAccel * dt * 0.35);
       p.vx += (dvx / dv) * maxDelta;
       p.vy += (dvy / dv) * maxDelta;
@@ -265,8 +258,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
           if (p.y < 24) { p.y = 24; if (p.vy < 0) p.vy = 0; }
           if (p.y > H - 24) { p.y = H - 24; if (p.vy > 0) p.vy = 0; }
           if (Math.abs(p.vx) > 28) p.face = p.vx > 0 ? 1 : -1;
-          // Heading turns like a body, not a cursor: quick at a walk,
-          // wider/heavier at sprint, and it chases desired direction.
           const spd = Math.hypot(p.vx, p.vy);
           const targetH = spd > 18 ? p.desiredHeading : p.heading;
           const maxTurn = (spd > 165 ? 3.4 : spd > 105 ? 4.6 : 6.4) * dt;
@@ -392,7 +383,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         const owner = ball.owner;
         me.tackleT = 0.38;
         if (owner && owner.team === 'AWAY') {
-          // Lunge toward the carrier; reach + closing speed decide it.
           const dx = owner.x - me.x; const dy = owner.y - me.y;
           const d = Math.hypot(dx, dy) || 1;
           me.vx += (dx / d) * 145; me.vy += (dy / d) * 145;
@@ -402,7 +392,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
           const chance = clamp(0.34 + me.char.tackle / 260 + closing / 950, 0.15, 0.92);
           if (Math.random() < chance) {
             if (Math.random() < 0.3) {
-              // Ball spills loose instead of sticking to the tackler.
               ball.owner = null;
               ball.vx = me.vx * 0.7 + (Math.random() - 0.5) * 115;
               ball.vy = me.vy * 0.7 + (Math.random() - 0.5) * 115;
@@ -516,7 +505,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       }
       if (ball.owner === me && chargePower < 0) { chargePower = 0; return; }
       if (ball.owner?.team === 'AWAY') {
-        // Defending SHOOT = block lunge toward carrier/ball line.
         const dx = ball.owner.x - me.x; const dy = ball.owner.y - me.y;
         const d = Math.hypot(dx, dy) || 1;
         me.tackleT = 0.34;
@@ -527,7 +515,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         return;
       }
       if (!ball.owner && dist(me, ball) < 44 && ball.z <= 16) {
-        // Loose ground ball: first-time clearance upfield.
         me.kickT = 0.36;
         kickBall(me, W - 60, clamp(ball.y + (me.y < H / 2 ? -70 : 70), 50, H - 50), 430, 55);
         ball.shotBy = null;
@@ -535,7 +522,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         sound.kick(0.55);
         return;
       }
-      // Contextual special shot on a loose airborne ball
       if (!ball.owner && dist(me, ball) < 52 && ball.z > 16) {
         const kind = ball.z > 52 ? 'BICYCLE KICK' : ball.z > 32 ? 'VOLLEY' : 'HEADER';
         me.anim = kind; me.animT = 0.6; me.kickT = 0.4;
@@ -573,7 +559,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       }
       const aim = inputVec();
       const corner = aim.y < -0.2 ? GOAL_TOP + 14 : aim.y > 0.2 ? GOAL_BOTTOM - 14 : (me.y < H / 2 ? GOAL_BOTTOM - 14 : GOAL_TOP + 14);
-      // Aim just outside the corner, curl it back in.
       kickBall(me, W + 24, corner + (corner < H / 2 ? -22 : 22), 405 + me.char.shot * 0.85, 68);
       ball.shotBy = 'HOME';
       ball.curve = (corner < H / 2 ? 1 : -1) * 125;
@@ -803,7 +788,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         }
         return;
       }
-      // ball flight (shared physics, simplified)
       ball.x += ball.vx * dt; ball.y += ball.vy * dt;
       ball.z += ball.vz * dt; ball.vz -= 345 * dt;
       if (ball.z < 0) { ball.z = 0; ball.vz = 0; }
@@ -812,7 +796,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       if (ball.trail.length > 12) ball.trail.pop();
       pens.timer += dt;
       const defendingGK = pens.phase === 'flight' ? gkAway : gkHome;
-      // GK dive animation toward chosen/guessed side
       if (pens.phase === 'flight' && pens.timer > 0.12 && defendingGK.diveT <= 0) {
         defendingGK.diveT = 0.6;
         const guess = Math.random() < diff.gkReaction ? Math.sign(ball.y - H / 2) || 1 : (Math.random() < 0.5 ? -1 : 1);
@@ -933,7 +916,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       }
       for (const k of Object.keys(skillCds)) skillCds[k] = Math.max(0, (skillCds[k] ?? 0) - dt);
 
-      // Possession + snapshot recording + live stats
       if (ball.owner) {
         stats.possTotal += dt;
         if (ball.owner.team === 'HOME') stats.possHome += dt;
@@ -971,13 +953,10 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         if (beastT > 0) setBeast(beastMeter);
       }
 
-      // --- controlled player movement (with skill-burst momentum) ---
       if (sprinting && aimLen > 0.1) tendencies.sprint += dt;
       const paceMul = 0.9 + me.char.pace / 520;
       const hasBall = ball.owner === me;
       const jogSpeed = (hasBall ? 112 : 128) * paceMul * (beastT > 0 ? 1.14 : 1) * (clutchOn ? 1.05 : 1) * (1 + momentumVal / 900);
-      // Analogue tiers: feather = walk, mid tilt = jog, full tilt = run,
-      // SPRINT button = true sprint (slower with ball than without).
       const tier = aimLen <= 0.3 ? 0.34 + aimLen * 0.9
         : aimLen <= 0.72 ? 0.61 + (aimLen - 0.3) * 0.93
         : 1 + (aimLen - 0.72) * 0.42;
@@ -985,7 +964,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         ? jogSpeed * (hasBall ? 1.3 : 1.42)
         : jogSpeed * tier;
       if (me.skillT > 0) {
-        // Skill burst keeps its momentum, bleeding off through drag.
         const drag = Math.pow(0.16, dt);
         me.vx *= drag; me.vy *= drag;
         if (aimLen > 0.08) steer(me, aim.x * speed, aim.y * speed, 300, dt);
@@ -1004,7 +982,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
       home.forEach((p, i) => {
         if (i === controlled) return;
         if (ball.owner === p) {
-          // Uncontrolled carrier drives forward, then finds you.
           moveToward(p, { x: W - 90, y: H / 2 + Math.sin(now / 620 + i) * 70 }, 116, dt);
           if (p.x > W - 300 && Math.random() < dt * 0.8) {
             kickBall(p, W + 30, H / 2 + (Math.random() * 72 - 36), 495, 42);
@@ -1031,7 +1008,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
         let tx = p.home.x + (ball.x - W / 2) * 0.24 + push;
         let ty = p.home.y + (ball.y - H / 2) * 0.2;
         if (homeHasBall && ball.owner) {
-          // Create a passing option: stretch into the open lane on your
           const side = p.home.y < H / 2 ? -1 : 1;
           const laneY = clamp(ball.owner.y + side * (118 + (p.role === 'FWD' ? 34 : 0)), 48, H - 48);
           const laneX = clamp(ball.owner.x + (p.role === 'FWD' ? 150 : p.role === 'MID' ? 72 : -58), 70, W - 70);
@@ -1076,7 +1052,6 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
           return;
         }
         if (p === awayPresser && ball.owner?.team !== 'AWAY') {
-          // Adaptive AI: reads your tendencies and adjusts.
           const sprintHeavy = tendencies.play > 12 && tendencies.sprint / Math.max(1, tendencies.play) > 0.22;
           const skillHeavy = tendencies.skill >= 4;
           const waveBoost = config.gameMode === 'SURVIVAL' ? (wave - 1) * 5 : 0;
@@ -1442,25 +1417,38 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
     setJoyKnob({ x: 0, y: 0, active: false });
   };
 
-  const holdBtn = (name: string, down: () => void, up?: () => void) => ({
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
-      e.currentTarget.setPointerCapture(e.pointerId);
+  const btnFireRef = useRef<Record<string, number>>({});
+  const holdBtn = (name: string, down: () => void, up?: () => void) => {
+    // Pointer + touch fallback, deduped (iOS Safari).
+    const fireDown = () => {
+      const now = performance.now();
+      if (now - (btnFireRef.current[name] ?? 0) < 350) return;
+      btnFireRef.current[name] = now;
       setPressed((prev) => ({ ...prev, [name]: true }));
       sound.unlock();
       down();
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-      e.preventDefault();
+    };
+    const fireUp = () => {
+      const now = performance.now();
+      if (now - (btnFireRef.current[`${name}-up`] ?? 0) < 350) return;
+      btnFireRef.current[`${name}-up`] = now;
       setPressed((prev) => ({ ...prev, [name]: false }));
       up?.();
-    },
-    onPointerCancel: () => {
-      setPressed((prev) => ({ ...prev, [name]: false }));
-      up?.();
-    },
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  });
+    };
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+        e.preventDefault();
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* iOS */ }
+        fireDown();
+      },
+      onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => { e.preventDefault(); fireUp(); },
+      onPointerCancel: fireUp,
+      onTouchStart: (e: React.TouchEvent<HTMLButtonElement>) => { e.preventDefault(); fireDown(); },
+      onTouchEnd: (e: React.TouchEvent<HTMLButtonElement>) => { e.preventDefault(); fireUp(); },
+      onTouchCancel: fireUp,
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    };
+  };
   const btnCls = (name: string, extra: string) =>
     `touch-btn ${extra}${pressed[name] ? ' btn-pressed' : ''}`;
   const cycleCamera = () => {
@@ -1522,12 +1510,21 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
             e.preventDefault();
             sound.unlock();
             joyPointer.current = e.pointerId;
-            e.currentTarget.setPointerCapture(e.pointerId);
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* iOS */ }
             joyMove(e);
           }}
           onPointerMove={joyMove}
           onPointerUp={joyEnd}
           onPointerCancel={joyEnd}
+          onTouchStart={(e) => { if (joyPointer.current !== null) return; e.preventDefault(); sound.unlock();
+            const t = e.changedTouches[0]; if (!t) return; joyPointer.current = t.identifier;
+            joyMove({ pointerId: t.identifier, clientX: t.clientX, clientY: t.clientY, currentTarget: e.currentTarget } as React.PointerEvent<HTMLDivElement>); }}
+          onTouchMove={(e) => { const t = Array.from(e.changedTouches).find((x) => x.identifier === joyPointer.current);
+            if (t) joyMove({ pointerId: t.identifier, clientX: t.clientX, clientY: t.clientY, currentTarget: e.currentTarget } as React.PointerEvent<HTMLDivElement>); }}
+          onTouchEnd={(e) => { const t = Array.from(e.changedTouches).find((x) => x.identifier === joyPointer.current);
+            if (t) joyEnd({ pointerId: t.identifier } as React.PointerEvent<HTMLDivElement>); }}
+          onTouchCancel={(e) => { const t = Array.from(e.changedTouches).find((x) => x.identifier === joyPointer.current);
+            if (t) joyEnd({ pointerId: t.identifier } as React.PointerEvent<HTMLDivElement>); }}
           onContextMenu={(e) => e.preventDefault()}
         >
           <div className="joy-knob" style={{
@@ -1556,7 +1553,7 @@ function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExi
           <div className="match-overlay">
             <h3>{finished ? result : 'PAUSED'}</h3>
             <p>
-              {config.homeClub.name} {score.home}–{score.away} {config.awayClub.name}
+              {config.homeClub.name} {score.home}–{score.away} {config.awayClub.name} · {BUILD_STAMP}
               {finished ? (result === 'VICTORY' ? ' · Egoist supreme. 🏆' : result === 'DRAW' ? ' · Honours even.' : ' · The pitch demands a rematch.') : ''}
             </p>
             {finished && postStats && (
@@ -1658,7 +1655,6 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
       const coarse = window.matchMedia('(pointer: coarse)').matches;
       const portrait = window.innerHeight > window.innerWidth;
       setPortraitTouch(coarse && portrait);
-      if (!portrait) setRotateDismissed(false);
     };
     check();
     window.addEventListener('resize', check);
@@ -1773,8 +1769,8 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
           <div className="rotate-phone" aria-hidden="true">📱</div>
           <h2>ROTATE TO LANDSCAPE</h2>
           <p>Striker 5 is built for a wide stadium view — joystick left, actions right, whole pitch in sight.</p>
-          <button type="button" className="primary-btn" onClick={() => void enterFullscreen()}>
-            ⛶ FULLSCREEN + LANDSCAPE
+          <button type="button" className="primary-btn" onClick={() => { setRotateDismissed(true); void enterFullscreen(); }}>
+            ⛶ FULLSCREEN + LANDSCAPE (OR TAP TO PLAY)
           </button>
           <button type="button" className="ghost-btn rotate-anyway" onClick={() => setRotateDismissed(true)}>
             PLAY IN PORTRAIT ANYWAY
