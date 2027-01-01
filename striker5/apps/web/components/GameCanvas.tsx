@@ -11,11 +11,11 @@ import {
 import { SoundEngine } from './sound';
 import {
   GOAL_BOTTOM, GOAL_TOP, H, MATCH_SECONDS, VIEW_H, VIEW_W, W,
-  clamp, dist, makeTeam, project,
+  clamp, dist, makeTeam,
   type Ball, type Player, type Team, type Vec,
 } from './gameCore';
 import { SetupScreen } from './SetupScreen';
-import { drawBall, drawPlayer, drawStadium } from './render';
+import { StrikerRenderer } from './threeRenderer';
 
 // ---------------------------------------------------------------------------
 // Striker 5 match engine: canvas 2.5D stadium, animated original anime-style
@@ -78,29 +78,16 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    // Cap backing-store resolution: sharp on retina, never wasteful.
-    let renderScale = 1;
-    let staticLayer: HTMLCanvasElement | null = null;
-    let crowdLayers: HTMLCanvasElement[] | null = null;
-    const fitCanvas = () => {
-      const rect = canvas.getBoundingClientRect();
-      const cssW = Math.max(320, rect.width || VIEW_W);
-      const target = Math.min(window.devicePixelRatio || 1, 1.75, 1920 / cssW);
-      const next = clamp(target, 0.75, 2);
-      const w = Math.round(VIEW_W * next);
-      const h = Math.round(VIEW_H * next);
-      if (canvas.width === w && canvas.height === h) return;
-      renderScale = next;
-      canvas.width = w;
-      canvas.height = h;
-      ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
-      staticLayer = null; // rebuild cached layers at the new scale
-      crowdLayers = null;
-    };
-    fitCanvas();
-    const resizeObs = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fitCanvas) : null;
+    let renderer: StrikerRenderer | null = null;
+    try {
+      if (!canvas.getContext('webgl2') && !canvas.getContext('webgl')) throw new Error('WebGL unavailable');
+      renderer = new StrikerRenderer(canvas, config);
+    } catch {
+      setMessage('⚠ WebGL is unavailable on this device/browser, so the 3D stadium cannot load. Try a modern browser with hardware acceleration enabled.');
+      setBanner('3D UNAVAILABLE');
+    }
+    const resizeObs = typeof ResizeObserver !== 'undefined' && renderer
+      ? new ResizeObserver(() => renderer?.resize(canvas)) : null;
     resizeObs?.observe(canvas);
 
     const diff = DIFFICULTY_SETTINGS[config.difficulty];
@@ -154,7 +141,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
     let replay: { frames: Snap[]; t: number } | null = null;
     // penalty shootout state
     const pens = { round: 0, home: 0, away: 0, phase: 'aim' as 'aim' | 'flight' | 'aiAim' | 'aiFlight' | 'done', timer: 0, dive: 0, aiTarget: 0, sudden: false };
-    const rainDrops = Array.from({ length: 170 }, () => ({ x: Math.random() * VIEW_W, y: Math.random() * VIEW_H, v: 620 + Math.random() * 380 }));
     const clockLabel = () => `${Math.floor(Math.max(0, timeLeft) / 60)}:${String(Math.ceil(Math.max(0, timeLeft)) % 60).padStart(2, '0')}`;
     const commentate = (line: string) => setCommentary(`🎙 ${line}`);
     const addHighlight = (label: string) => { highlights.push(`${clockLabel()} ${label}`); };
@@ -189,11 +175,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
     let seed = 42;
     const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const crowdColors = ['#f8fafc', config.homeClub.accent, config.awayClub.accent, '#fbbf24', '#38bdf8', '#f472b6', '#a3e635'];
-    const crowd = Array.from({ length: 1100 }, () => ({
-      x: rand(), y: rand(), c: crowdColors[Math.floor(rand() * crowdColors.length)]!,
-      ph: rand() * Math.PI * 2,
-    }));
-
     const showBanner = (text: string, secs = 1.8) => { setBanner(text); bannerTimer = secs; };
     sound.unlock();
     if (config.weather === 'RAIN') sound.rain(true);
@@ -1189,137 +1170,18 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       }
     };
 
-    // ---------------- drawing ----------------
-    // Pre-rendered stadium + 4 crowd-wave frames: the per-frame cost drops
-    // from ~1,100 crowd rects + gradients to two drawImage calls.
-    const buildLayers = () => {
-      const make = () => {
-        const c = document.createElement('canvas');
-        c.width = Math.round(VIEW_W * renderScale);
-        c.height = Math.round(VIEW_H * renderScale);
-        const g = c.getContext('2d')!;
-        g.setTransform(renderScale, 0, 0, renderScale, 0, 0);
-        return { c, g };
-      };
-      const base = make();
-      drawStadium(base.g, 0, null, config, crowd);
-      staticLayer = base.c;
-      crowdLayers = [0, 1, 2, 3].map((frame) => {
-        const layer = make();
-        // Crowd only: transparent elsewhere, composited over the base.
-        for (const fan of crowd) {
-          const fx = 44 + fan.x * (VIEW_W - 88);
-          const fy = 72 + fan.y * 92 + Math.sin(frame * 1.7 + fan.ph) * 1.7;
-          layer.g.fillStyle = fan.c;
-          layer.g.globalAlpha = 0.55 + fan.y * 0.45;
-          layer.g.fillRect(fx, fy, 3.4, 4.6);
-        }
-        layer.g.globalAlpha = 1;
-        return layer.c;
-      });
-    };
-    const drawStadiumCached = (now: number) => {
-      if (!staticLayer || !crowdLayers) buildLayers();
-      ctx.drawImage(staticLayer!, 0, 0, VIEW_W, VIEW_H);
-      const frame = Math.floor(now / (celebrate > 0 ? 90 : 230)) % 4;
-      const bounce = celebrate > 0 ? Math.abs(Math.sin(now / 130)) * -3 : 0;
-      ctx.drawImage(crowdLayers![frame]!, 0, bounce, VIEW_W, VIEW_H);
-    };
-
-    const renderOrder: Player[] = [];
-    let fogSprite: HTMLCanvasElement | null = null;
+    // ---------------- drawing (Three.js 3D renderer) ----------------
     const draw = (now: number) => {
-      ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-      drawStadiumCached(now);
+      if (!renderer) return;
+      let replayFrame = null;
       if (replay && replay.frames.length > 0) {
         const idx = Math.min(replay.frames.length - 1, Math.floor(replay.t * 10));
-        const frame = replay.frames[idx]!;
-        const ghosts: Player[] = [
-          ...home.map((p, i) => ({ ...p, x: frame.home[i]?.x ?? p.x, y: frame.home[i]?.y ?? p.y, rx: frame.home[i]?.x ?? p.x, ry: frame.home[i]?.y ?? p.y, face: frame.home[i]?.face ?? p.face })),
-          ...away.map((p, i) => ({ ...p, x: frame.away[i]?.x ?? p.x, y: frame.away[i]?.y ?? p.y, rx: frame.away[i]?.x ?? p.x, ry: frame.away[i]?.y ?? p.y, face: frame.away[i]?.face ?? p.face })),
-        ].sort((a, b) => a.y - b.y);
-        const liveRx = ball.rx; const liveRy = ball.ry; const liveRz = ball.rz;
-        ball.rx = frame.ball.x; ball.ry = frame.ball.y; ball.rz = frame.ball.z;
-        for (const p of ghosts) drawPlayer(ctx, p, false, now, config, ball, beastT);
-        drawBall(ctx, ball);
-        ball.rx = liveRx; ball.ry = liveRy; ball.rz = liveRz;
-        ctx.fillStyle = 'rgba(4,10,18,.66)';
-        ctx.fillRect(18, 206, 196, 34);
-        ctx.fillStyle = '#f87171';
-        ctx.beginPath(); ctx.arc(38, 223, 6, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.font = '900 19px "Barlow Condensed", Impact, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText('REPLAY · SLOW-MO', 52, 230);
-      } else {
-        renderOrder.length = 0;
-        for (const p of home) renderOrder.push(p);
-        for (const p of away) renderOrder.push(p);
-        renderOrder.sort((a, b) => a.ry - b.ry);
-        for (const p of renderOrder) drawPlayer(ctx, p, p.team === 'HOME' && home.indexOf(p) === controlled, now, config, ball, beastT);
-        drawBall(ctx, ball);
+        replayFrame = replay.frames[idx]!;
       }
-
-      // Weather overlays
-      if (config.weather === 'RAIN') {
-        ctx.strokeStyle = 'rgba(186,225,255,.4)';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        for (const d of rainDrops) {
-          d.y += d.v * 0.016; d.x -= 130 * 0.016;
-          if (d.y > VIEW_H) { d.y = -12; d.x = Math.random() * (VIEW_W + 120); }
-          ctx.moveTo(d.x, d.y);
-          ctx.lineTo(d.x - 3.4, d.y + 13);
-        }
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(30,60,90,.13)';
-        ctx.fillRect(0, 190, VIEW_W, VIEW_H - 190);
-      } else if (config.weather === 'FOG') {
-        if (!fogSprite) {
-          fogSprite = document.createElement('canvas');
-          fogSprite.width = 560; fogSprite.height = 560;
-          const fg = fogSprite.getContext('2d')!;
-          const grad = fg.createRadialGradient(280, 280, 20, 280, 280, 280);
-          grad.addColorStop(0, 'rgba(226,238,240,.34)');
-          grad.addColorStop(1, 'rgba(226,238,240,0)');
-          fg.fillStyle = grad;
-          fg.fillRect(0, 0, 560, 560);
-        }
-        for (let i = 0; i < 5; i++) {
-          const fx = ((now / 90 + i * 260) % (VIEW_W + 420)) - 210;
-          ctx.drawImage(fogSprite, fx - 280, 330 + (i % 3) * 90 - 280, 560, 560);
-        }
-        const vig = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, 190, VIEW_W / 2, VIEW_H / 2, 640);
-        vig.addColorStop(0, 'rgba(210,225,228,0)');
-        vig.addColorStop(1, 'rgba(210,225,228,.42)');
-        ctx.fillStyle = vig;
-        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      }
-
-      // Charge-shot arrow
-      if (chargePower >= 0) {
-        const me = home[controlled]!;
-        const pos = project(me.rx, me.ry);
-        const len = 44 + chargePower * 95;
-        ctx.strokeStyle = chargePower > 0.92 ? '#f87171' : '#b8f34b';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(pos.x + 14, pos.y - 18 * pos.s);
-        ctx.lineTo(pos.x + 14 + len, pos.y - 18 * pos.s);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // Confetti
-      for (const c of confetti) {
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        ctx.rotate(c.r);
-        ctx.fillStyle = c.c;
-        ctx.fillRect(-3.4, -2, 6.8, 4);
-        ctx.restore();
-      }
+      renderer.render({
+        home, away, ball, controlled, chargePower, celebrate, beastT, now,
+        replayFrame, confetti,
+      });
     };
 
     const STEP = 1 / 60;
@@ -1365,6 +1227,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
 
     return () => {
       resizeObs?.disconnect();
+      renderer?.dispose();
       cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
