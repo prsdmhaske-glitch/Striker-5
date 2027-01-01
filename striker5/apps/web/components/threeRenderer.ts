@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { H, W, clamp, type Ball, type Player } from './gameCore';
+import { H, SIM_PER_M, W, clamp, type Ball, type Player } from './gameCore';
 import type { Character, Club, MatchConfig } from './matchData';
 
 // Stage 1 3D renderer: draws the existing simulation state with Three.js.
@@ -12,8 +12,9 @@ export type RenderState = {
   confetti: Array<{ x: number; y: number; r: number; c: string }>;
 };
 
-const SX = (x: number) => (x - W / 2) / 10;   // pitch -> world metres
-const SZ = (y: number) => (y - H / 2) / 10;
+// 44x25m futsal/5v5 arena: 1.9m players are proportionally large on it.
+const SX = (x: number) => (x - W / 2) / SIM_PER_M;
+const SZ = (y: number) => (y - H / 2) / SIM_PER_M;
 const damp = (a: number, b: number, l: number, dt: number) => a + (b - a) * (1 - Math.exp(-l * dt));
 const angleDamp = (a: number, b: number, l: number, dt: number) => {
   let d = (b - a) % (Math.PI * 2);
@@ -69,7 +70,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
   const sockM = mat(isGk ? '#f97316' : club.primary, 0.8);
   const bootM = mat('#111827', 0.42);
 
-  const root = new THREE.Group();
+  const root = new THREE.Group(); root.scale.setScalar(1.03); // ~1.95m tall
   const hips = new THREE.Group(); hips.position.y = 0.98; root.add(hips);
 
   const pelvis = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.16, 4, 10), shortsM);
@@ -77,7 +78,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
 
   const torso = new THREE.Group(); torso.position.y = 0.08; hips.add(torso);
   const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.34, 6, 14), kit);
-  chest.position.y = 0.34; chest.scale.set(0.78, 1, 1.18); chest.castShadow = true; torso.add(chest);
+  chest.position.y = 0.34; chest.scale.set(0.84, 1, 1.3); chest.castShadow = true; torso.add(chest);
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 8, 18), mat(club.secondary));
   collar.position.y = 0.62; collar.rotation.x = Math.PI / 2; torso.add(collar);
 
@@ -129,7 +130,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
   }
 
   const makeArm = (side: number) => {
-    const shoulder = new THREE.Group(); shoulder.position.set(0, 0.55, side * 0.3); torso.add(shoulder);
+    const shoulder = new THREE.Group(); shoulder.position.set(0, 0.55, side * 0.33); torso.add(shoulder);
     const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.13, 4, 10), kit);
     sleeve.position.y = -0.1; sleeve.castShadow = true; shoulder.add(sleeve);
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.2, 4, 10), skin);
@@ -148,7 +149,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
     const hip = new THREE.Group(); hip.position.set(0, -0.06, side * 0.13); hips.add(hip);
     const shortLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.14, 4, 10), shortsM);
     shortLeg.position.y = -0.14; shortLeg.castShadow = true; hip.add(shortLeg);
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.22, 4, 10), skin);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.22, 4, 10), skin);
     thigh.position.y = -0.32; thigh.castShadow = true; hip.add(thigh);
     const knee = new THREE.Group(); knee.position.y = -0.5; hip.add(knee);
     const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.26, 4, 10), sockM);
@@ -174,7 +175,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
     g.fillText(char.name.toUpperCase(), 128, 36);
   });
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthWrite: false }));
-  label.scale.set(2.15, 0.47, 1); label.position.y = 2.28; root.add(label);
+  label.scale.set(1.65, 0.36, 1); label.position.y = 2.32; root.add(label);
 
   return {
     root, hips, torso, head, armL: aL.shoulder, armR: aR.shoulder, foreL: aL.elbow, foreR: aR.elbow,
@@ -192,22 +193,22 @@ function grassTexture(): THREE.CanvasTexture {
       g.fillStyle = `rgba(${20 + Math.random() * 50},${110 + Math.random() * 70},30,${Math.random() * 0.16})`;
       g.fillRect(Math.random() * pw, Math.random() * ph, 2, 5);
     }
-    // pitch 96x54 mapped inside 112x72 plane
-    const x0 = (8 / 112) * pw; const x1 = (104 / 112) * pw;
-    const y0 = (9 / 72) * ph; const y1 = (63 / 72) * ph;
-    const mx = (x: number) => x0 + (x / W) * (x1 - x0);
-    const my = (y: number) => y0 + (y / H) * (y1 - y0);
+    // 44x25m pitch (sim inset 24) mapped inside a 52x33m grass plane
+    const mx = (x: number) => (((x - W / 2) / SIM_PER_M + 26) / 52) * pw;
+    const my = (y: number) => (((y - H / 2) / SIM_PER_M + 16.5) / 33) * ph;
+    const x0 = mx(24); const x1 = mx(W - 24);
+    const y0 = my(24); const y1 = my(H - 24);
     g.strokeStyle = 'rgba(255,255,255,.94)'; g.lineWidth = 4;
     g.strokeRect(x0, y0, x1 - x0, y1 - y0);
     g.beginPath(); g.moveTo(mx(W / 2), y0); g.lineTo(mx(W / 2), y1); g.stroke();
-    g.beginPath(); g.arc(mx(W / 2), my(H / 2), (72 / W) * (x1 - x0), 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(mx(W / 2), my(H / 2), (66 / SIM_PER_M / 52) * pw, 0, Math.PI * 2); g.stroke();
     g.fillStyle = '#fff'; g.beginPath(); g.arc(mx(W / 2), my(H / 2), 5, 0, Math.PI * 2); g.fill();
     for (const dir of [0, 1]) {
-      const bx = dir ? mx(W - 134) : x0; const bw = (134 / W) * (x1 - x0);
-      g.strokeRect(bx, my(H / 2 - 150), bw, my(H / 2 + 150) - my(H / 2 - 150));
-      const sx = dir ? mx(W - 58) : x0; const sw = (58 / W) * (x1 - x0);
-      g.strokeRect(sx, my(H / 2 - 92), sw, my(H / 2 + 92) - my(H / 2 - 92));
-      g.beginPath(); g.arc(dir ? mx(W - 96) : mx(96), my(H / 2), 4.5, 0, Math.PI * 2); g.fill();
+      const bx = dir ? mx(W - 24 - 120) : x0; const bw = mx(24 + 120) - x0;
+      g.strokeRect(bx, my(H / 2 - 118), bw, my(H / 2 + 118) - my(H / 2 - 118));
+      const sx = dir ? mx(W - 24 - 58) : x0; const sw = mx(24 + 58) - x0;
+      g.strokeRect(sx, my(H / 2 - 76), sw, my(H / 2 + 76) - my(H / 2 - 76));
+      g.beginPath(); g.arc(dir ? mx(W - 24 - 88) : mx(24 + 88), my(H / 2), 4.5, 0, Math.PI * 2); g.fill();
     }
     for (const [cx, cy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] as const) {
       g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.stroke();
@@ -238,7 +239,7 @@ export class StrikerRenderer {
   private crowdMat: THREE.ShaderMaterial;
   private rain: THREE.Points | null = null;
   private confettiMesh: THREE.InstancedMesh;
-  private camPos = new THREE.Vector3(0, 23, 43);
+  private camPos = new THREE.Vector3(0, 12.2, 22.5);
   private camTarget = new THREE.Vector3(0, 0, 0);
   private lastNow = 0;
   private dummy = new THREE.Object3D();
@@ -253,24 +254,24 @@ export class StrikerRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 420);
+    this.camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 260);
     this.camera.position.copy(this.camPos);
 
     const foggy = config.weather === 'FOG';
     this.scene.background = new THREE.Color(foggy ? '#9db4b8' : '#071426');
-    this.scene.fog = new THREE.Fog(foggy ? '#aebfc2' : '#0a1a30', foggy ? 55 : 130, foggy ? 150 : 300);
+    this.scene.fog = new THREE.Fog(foggy ? '#aebfc2' : '#0a1a30', foggy ? 34 : 85, foggy ? 95 : 190);
 
     this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x1d4023, foggy ? 1.25 : 0.95));
     const sun = new THREE.DirectionalLight(0xffffff, 2.5);
-    sun.position.set(-34, 58, 30); sun.castShadow = true;
+    sun.position.set(-20, 34, 18); sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -62; sun.shadow.camera.right = 62;
-    sun.shadow.camera.top = 44; sun.shadow.camera.bottom = -44;
-    sun.shadow.camera.far = 160; sun.shadow.bias = -0.0004;
+    sun.shadow.camera.left = -34; sun.shadow.camera.right = 34;
+    sun.shadow.camera.top = 26; sun.shadow.camera.bottom = -26;
+    sun.shadow.camera.far = 95; sun.shadow.bias = -0.0004;
     this.scene.add(sun);
-    for (const [x, z] of [[-58, -42], [58, -42], [-58, 42], [58, 42]] as const) {
-      const spot = new THREE.SpotLight(0xeaf4ff, 900, 190, 0.62, 0.55, 1.6);
-      spot.position.set(x, 34, z); spot.target.position.set(0, 0, 0);
+    for (const [x, z] of [[-27, -20], [27, -20], [-27, 20], [27, 20]] as const) {
+      const spot = new THREE.SpotLight(0xeaf4ff, 420, 110, 0.62, 0.55, 1.6);
+      spot.position.set(x, 17, z); spot.target.position.set(0, 0, 0);
       this.scene.add(spot, spot.target);
     }
 
@@ -290,12 +291,12 @@ export class StrikerRenderer {
       g.fillStyle = '#b8f34b'; g.fillRect(0, 60, 256, 7);
     });
     this.ballMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.31, 24, 18),
+      new THREE.SphereGeometry(0.17, 24, 18),
       new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.38 }),
     );
     this.ballMesh.castShadow = true; this.scene.add(this.ballMesh);
     this.ballShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.32, 20),
+      new THREE.CircleGeometry(0.18, 20),
       new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.34, depthWrite: false }),
     );
     this.ballShadow.rotation.x = -Math.PI / 2; this.ballShadow.position.y = 0.02; this.scene.add(this.ballShadow);
@@ -328,16 +329,16 @@ export class StrikerRenderer {
 
   private buildStadium() {
     const pitch = new THREE.Mesh(
-      new THREE.PlaneGeometry(112, 72),
+      new THREE.PlaneGeometry(52, 33),
       new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: this.config.weather === 'RAIN' ? 0.42 : 0.86 }),
     );
     pitch.rotation.x = -Math.PI / 2; pitch.receiveShadow = true; this.scene.add(pitch);
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(220, 160), mat('#14532d', 1));
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(120, 85), mat('#14532d', 1));
     apron.rotation.x = -Math.PI / 2; apron.position.y = -0.05; this.scene.add(apron);
 
-    // goals + nets (goal mouth 12.8m wide in sim units)
+    // goals + nets: 4.2m wide x 2.15m high, on the sim goal lines (x=24/W-24)
     for (const dir of [-1, 1]) {
-      const gx = dir * 48; const gw = 6.4; const gh = 2.7;
+      const gx = dir * ((W / 2 - 24) / SIM_PER_M); const gw = 46 / SIM_PER_M; const gh = 2.15;
       const postM = mat('#f8fafc', 0.35);
       for (const s of [-1, 1]) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, gh, 10), postM);
@@ -346,7 +347,7 @@ export class StrikerRenderer {
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, gw * 2, 10), postM);
       bar.rotation.x = Math.PI / 2; bar.position.set(gx, gh, 0); this.scene.add(bar);
       const netPts: number[] = [];
-      const depth = 2.4;
+      const depth = 1.5;
       for (let i = 0; i <= 16; i++) { const z = -gw + (i / 16) * gw * 2;
         netPts.push(gx + dir * depth, 0, z, gx + dir * depth, gh * 0.82, z); }
       for (let i = 0; i <= 7; i++) { const y = (i / 7) * gh * 0.82;
@@ -369,17 +370,17 @@ export class StrikerRenderer {
     boards.forEach(([text, bg, fg], i) => {
       const tex = boardTexture(text, bg, fg);
       const m = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.34, roughness: 0.6 });
-      const len = 112;
+      const len = 52;
       for (const s of [-1, 1]) {
         if ((i % 2 === 0) !== (s < 0)) continue;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(len, 1.05, 0.22), m);
-        b.position.set(0, 0.55, s * 33.5); if (s > 0) b.rotation.y = Math.PI;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(len, 0.85, 0.18), m);
+        b.position.set(0, 0.44, s * 15.4); if (s > 0) b.rotation.y = Math.PI;
         this.scene.add(b);
       }
       for (const s of [-1, 1]) {
         if ((i % 2 === 0) !== (s < 0)) continue;
-        const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.05, 68), m);
-        b.position.set(s * 56.5, 0.55, 0);
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.85, 32), m);
+        b.position.set(s * 25.6, 0.44, 0);
         this.scene.add(b);
       }
     });
@@ -387,23 +388,23 @@ export class StrikerRenderer {
     // tiered stands (far side + ends tall, near side low so camera sees play)
     const standM = mat('#1b2a44', 0.95); const standM2 = mat('#24365a', 0.95);
     const tier = (w: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
-      const t = new THREE.Mesh(new THREE.BoxGeometry(w, 2.2, d), m);
+      const t = new THREE.Mesh(new THREE.BoxGeometry(w, 1.3, d), m);
       t.position.set(x, y, z); this.scene.add(t);
     };
     for (let i = 0; i < 6; i++) {
-      tier(150, 4.4, 0, 2.4 + i * 2.05, -40 - i * 4.1, i % 2 ? standM : standM2);       // far
-      tier(4.4, 96, -63 - i * 4.1, 2.4 + i * 2.05, 0, i % 2 ? standM2 : standM);       // left end
-      tier(4.4, 96, 63 + i * 4.1, 2.4 + i * 2.05, 0, i % 2 ? standM : standM2);        // right end
-      if (i < 2) tier(150, 4.4, 0, 1.6 + i * 2.05, 40 + i * 4.1, standM);              // near (low)
+      tier(78, 2.5, 0, 1.5 + i * 1.18, -18.6 - i * 2.35, i % 2 ? standM : standM2);    // far
+      tier(2.5, 52, -29.2 - i * 2.35, 1.5 + i * 1.18, 0, i % 2 ? standM2 : standM);    // left end
+      tier(2.5, 52, 29.2 + i * 2.35, 1.5 + i * 1.18, 0, i % 2 ? standM : standM2);     // right end
+      if (i < 2) tier(78, 2.5, 0, 1.1 + i * 1.18, 18.6 + i * 2.35, standM);            // near (low)
     }
     // roof + fascia + big screen
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(158, 0.7, 30), mat('#0d1830', 0.9));
-    roof.position.set(0, 19.5, -52); roof.rotation.x = 0.1; this.scene.add(roof);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(82, 0.5, 17), mat('#0d1830', 0.9));
+    roof.position.set(0, 11.4, -30); roof.rotation.x = 0.1; this.scene.add(roof);
     const screenTex = boardTexture('STRIKER 5', '#050b16', '#b8f34b');
     screenTex.repeat.x = 1;
-    const screen = new THREE.Mesh(new THREE.BoxGeometry(30, 7.5, 0.6),
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(17, 4.2, 0.4),
       new THREE.MeshStandardMaterial({ map: screenTex, emissive: '#ffffff', emissiveMap: screenTex, emissiveIntensity: 0.85 }));
-    screen.position.set(0, 15.5, -63); this.scene.add(screen);
+    screen.position.set(0, 9.2, -36); this.scene.add(screen);
 
     // floodlight rigs
     const glowTex = canvasTex(128, 128, (g) => {
@@ -411,14 +412,14 @@ export class StrikerRenderer {
       grad.addColorStop(0, 'rgba(255,255,240,.95)'); grad.addColorStop(0.35, 'rgba(210,235,255,.45)');
       grad.addColorStop(1, 'rgba(210,235,255,0)'); g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
     });
-    for (const [x, z] of [[-58, -42], [58, -42], [-58, 42], [58, 42]] as const) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 26, 8), mat('#334155', 0.7));
-      pole.position.set(x, 13, z); this.scene.add(pole);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.1, 0.5),
+    for (const [x, z] of [[-27, -20], [27, -20], [-27, 20], [27, 20]] as const) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 15.5, 8), mat('#334155', 0.7));
+      pole.position.set(x, 7.75, z); this.scene.add(pole);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.9, 0.35),
         new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#ffffff', emissiveIntensity: 2.4 }));
-      head.position.set(x, 26.5, z); head.lookAt(0, 0, 0); this.scene.add(head);
+      head.position.set(x, 15.8, z); head.lookAt(0, 0, 0); this.scene.add(head);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, opacity: 0.85 }));
-      glow.scale.set(17, 17, 1); glow.position.set(x, 26.5, z); this.scene.add(glow);
+      glow.scale.set(9.5, 9.5, 1); glow.position.set(x, 15.8, z); this.scene.add(glow);
     }
   }
 
@@ -434,10 +435,10 @@ export class StrikerRenderer {
     for (let i = 0; i < COUNT; i++) {
       const side = rand();
       let x = 0; let y = 0; let z = 0;
-      if (side < 0.52) { const t = Math.floor(rand() * 6); x = -72 + rand() * 144; y = 3.9 + t * 2.05; z = -40 - t * 4.1 + (rand() - 0.5) * 3; }
+      if (side < 0.52) { const t = Math.floor(rand() * 6); x = -37 + rand() * 74; y = 2.35 + t * 1.18; z = -18.6 - t * 2.35 + (rand() - 0.5) * 1.8; }
       else if (side < 0.76) { const t = Math.floor(rand() * 6); const s = side < 0.64 ? -1 : 1;
-        x = s * (63 + t * 4.1) + (rand() - 0.5) * 3; y = 3.9 + t * 2.05; z = -46 + rand() * 92; }
-      else { const t = Math.floor(rand() * 2); x = -72 + rand() * 144; y = 3.1 + t * 2.05; z = 40 + t * 4.1 + (rand() - 0.5) * 3; }
+        x = s * (29.2 + t * 2.35) + (rand() - 0.5) * 1.8; y = 2.35 + t * 1.18; z = -24 + rand() * 48; }
+      else { const t = Math.floor(rand() * 2); x = -37 + rand() * 74; y = 1.95 + t * 1.18; z = 18.6 + t * 2.35 + (rand() - 0.5) * 1.8; }
       pos.set([x, y, z], i * 3);
       const c = palette[Math.floor(rand() * palette.length)]!;
       const shade = 0.55 + rand() * 0.55;
@@ -460,7 +461,7 @@ export class StrikerRenderer {
           float wave = sin(uTime * (2.2 + uExcite * 5.0) + aPhase + position.x * 0.14);
           p.y += max(0.0, wave) * (0.08 + uExcite * 0.5);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (270.0 * uPixelRatio) / max(1.0, -mv.z);
+          gl_PointSize = (205.0 * uPixelRatio) / max(1.0, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
@@ -480,7 +481,7 @@ export class StrikerRenderer {
   private buildRain() {
     const N = 1600;
     const pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) pos.set([(Math.random() - 0.5) * 130, Math.random() * 34, (Math.random() - 0.5) * 90], i * 3);
+    for (let i = 0; i < N; i++) pos.set([(Math.random() - 0.5) * 72, Math.random() * 20, (Math.random() - 0.5) * 50], i * 3);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.rain = new THREE.Points(geo, new THREE.PointsMaterial({
@@ -502,9 +503,9 @@ export class StrikerRenderer {
   }
 
   private posePlayer(rig: Rig, p: Player, dt: number, now: number, controlled: boolean, beast: boolean) {
-    const speed = Math.hypot(p.vx, p.vy) / 10; // m/s
+    const speed = Math.hypot(p.vx, p.vy) / SIM_PER_M; // m/s
     const moving = speed > 0.7;
-    if (moving) rig.phase += dt * (4.2 + speed * 1.55); // stride matched to speed
+    if (moving) rig.phase += dt * (3.4 + speed * 1.35); // stride matched to speed
     const targetHeading = moving ? Math.atan2(p.vy, p.vx) : (p.face > 0 ? 0 : Math.PI);
     const prevHeading = rig.heading;
     rig.heading = angleDamp(rig.heading, targetHeading, 9, dt);
@@ -512,7 +513,7 @@ export class StrikerRenderer {
 
     const P = rig.pose;
     const set = (k: string, v: number, l = 13) => { P[k] = damp(P[k] ?? 0, v, l, dt); return P[k]!; };
-    const runAmp = clamp(speed / 7.5, 0, 1);
+    const runAmp = clamp(speed / 6.2, 0, 1);
     const ph = rig.phase;
     let legSwing = Math.sin(ph) * (0.25 + runAmp * 0.85);
     let kneeBend = Math.max(0, -Math.cos(ph)) * (0.25 + runAmp * 1.05);
@@ -588,24 +589,24 @@ export class StrikerRenderer {
     const bx = frame ? frame.ball.x : state.ball.rx;
     const by = frame ? frame.ball.y : state.ball.ry;
     const bz = frame ? frame.ball.z : state.ball.rz;
-    this.ballMesh.position.set(SX(bx), 0.23 + bz / 10, SZ(by));
+    this.ballMesh.position.set(SX(bx), 0.17 + bz / SIM_PER_M, SZ(by));
     const bSpeed = Math.hypot(state.ball.vx, state.ball.vy);
     if (bSpeed > 4) {
       this.tmpV.set(state.ball.vy, 0, -state.ball.vx).normalize();
-      this.ballMesh.rotateOnWorldAxis(this.tmpV, (bSpeed / 10) * dt / 0.23);
+      this.ballMesh.rotateOnWorldAxis(this.tmpV, (bSpeed / SIM_PER_M) * dt / 0.17);
     }
     this.ballShadow.position.set(SX(bx), 0.02, SZ(by));
-    const shScale = clamp(1 - bz / 260, 0.35, 1);
+    const shScale = clamp(1 - bz / 150, 0.35, 1);
     this.ballShadow.scale.set(shScale, shScale, 1);
     (this.ballShadow.material as THREE.MeshBasicMaterial).opacity = 0.34 * shScale;
 
     const trail = state.ball.trail;
     for (let i = 0; i < 26; i++) {
       const t = trail[Math.min(i, Math.max(0, trail.length - 1))];
-      this.trailPos.set(t ? [SX(t.x), 0.23 + t.z / 10, SZ(t.y)] : [SX(bx), 0.23 + bz / 10, SZ(by)], i * 3);
+      this.trailPos.set(t ? [SX(t.x), 0.17 + t.z / SIM_PER_M, SZ(t.y)] : [SX(bx), 0.17 + bz / SIM_PER_M, SZ(by)], i * 3);
     }
     (this.trail.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-    this.trail.visible = bSpeed > 260 && !frame;
+    this.trail.visible = bSpeed > 300 && !frame;
 
     // charge arrow
     if (state.chargePower >= 0 && !frame) {
@@ -627,7 +628,7 @@ export class StrikerRenderer {
     for (let i = 0; i < 140; i++) {
       const c = state.confetti[i];
       if (c && i < n) {
-        this.dummy.position.set((c.x - 480) / 10, clamp((640 - c.y) / 26, 0.2, 16), ((i * 37) % 60) - 30);
+        this.dummy.position.set((c.x - 480) / SIM_PER_M, clamp((640 - c.y) / 42, 0.2, 9), ((i * 37) % 34) - 17);
         this.dummy.rotation.set(c.r, c.r * 1.7, c.r * 0.6);
         this.dummy.scale.setScalar(1);
         this.confettiMesh.setColorAt(i, this.tmpColor.set(c.c));
@@ -642,8 +643,8 @@ export class StrikerRenderer {
       const attr = this.rain.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       for (let i = 0; i < arr.length; i += 3) {
-        arr[i + 1]! -= dt * 26; arr[i]! -= dt * 5;
-        if (arr[i + 1]! < 0) { arr[i + 1] = 34; arr[i] = (Math.random() - 0.5) * 130; }
+        arr[i + 1]! -= dt * 17; arr[i]! -= dt * 3.5;
+        if (arr[i + 1]! < 0) { arr[i + 1] = 20; arr[i] = (Math.random() - 0.5) * 72; }
       }
       attr.needsUpdate = true;
     }
@@ -655,17 +656,20 @@ export class StrikerRenderer {
 
     // broadcast camera: follow ball, zoom in final third, cinematic on replay
     const wx = SX(bx);
-    const finalThird = clamp((Math.abs(wx) - 24) / 24, 0, 1);
+    const finalThird = clamp((Math.abs(wx) - 10.5) / 10.5, 0, 1);
+    // Narrow/portrait screens pull back so play stays readable; iPad
+    // landscape (4:3) and desktop (16:9) stay at the close broadcast framing.
+    const aspectFit = clamp(1.34 / Math.max(0.45, this.camera.aspect), 1, 2.15);
     const desired = frame
-      ? this.tmpV.set(wx * 0.82, 7.5, 30)
-      : this.tmpV.set(wx * 0.52, 23 - finalThird * 4.5, 43 - finalThird * 7);
+      ? this.tmpV.set(wx * 0.85, 4.6 * aspectFit, 16.5 * aspectFit)
+      : this.tmpV.set(wx * 0.6, (12.2 - finalThird * 2.0) * aspectFit, (22.5 - finalThird * 3.0) * aspectFit);
     this.camPos.x = damp(this.camPos.x, desired.x, 2.6, dt);
     this.camPos.y = damp(this.camPos.y, desired.y, 2.6, dt);
     this.camPos.z = damp(this.camPos.z, desired.z, 2.6, dt);
     this.camera.position.copy(this.camPos);
-    this.camTarget.x = damp(this.camTarget.x, wx * (frame ? 0.96 : 0.68), 3.2, dt);
+    this.camTarget.x = damp(this.camTarget.x, wx * (frame ? 0.96 : 0.76), 3.2, dt);
     this.camTarget.y = damp(this.camTarget.y, frame ? 1.2 : 0, 3.2, dt);
-    this.camTarget.z = damp(this.camTarget.z, frame ? SZ(by) * 0.7 : -3.5, 3.2, dt);
+    this.camTarget.z = damp(this.camTarget.z, frame ? SZ(by) * 0.7 : -2.2, 3.2, dt);
     this.camera.lookAt(this.camTarget);
 
     this.renderer.render(this.scene, this.camera);

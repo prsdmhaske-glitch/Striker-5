@@ -7,8 +7,11 @@ export const W = 960;           // pitch-space width
 export const H = 540;           // pitch-space height
 export const VIEW_W = 960;      // canvas logical width
 export const VIEW_H = 640;      // canvas logical height (stadium + pitch)
-export const GOAL_TOP = H / 2 - 64;
-export const GOAL_BOTTOM = H / 2 + 64;
+export const GOAL_TOP = H / 2 - 46;   // 92 sim units = 4.2m goal mouth
+export const GOAL_BOTTOM = H / 2 + 46;
+// Coordinated scale: 21.8 sim units = 1 metre, so the 960x540 sim pitch
+// renders as a 44x25m futsal/5v5 arena and 1.9m players are proportional.
+export const SIM_PER_M = 21.8;
 export const MATCH_SECONDS = 120;
 
 export type Vec = { x: number; y: number };

@@ -97,9 +97,9 @@ export type Difficulty = 'AMATEUR' | 'PRO' | 'WORLD CLASS';
 export const DIFFICULTY_SETTINGS: Record<Difficulty, {
   aiSpeed: number; aiTackle: number; aiShotError: number; gkReaction: number; aiPassChance: number; label: string;
 }> = {
-  'AMATEUR': { aiSpeed: 150, aiTackle: 0.55, aiShotError: 95, gkReaction: 0.45, aiPassChance: 0.25, label: 'Learn the ropes' },
-  'PRO': { aiSpeed: 178, aiTackle: 1.05, aiShotError: 55, gkReaction: 0.68, aiPassChance: 0.5, label: 'A real contest' },
-  'WORLD CLASS': { aiSpeed: 205, aiTackle: 1.6, aiShotError: 28, gkReaction: 0.85, aiPassChance: 0.7, label: 'Egoists only' },
+  'AMATEUR': { aiSpeed: 104, aiTackle: 0.55, aiShotError: 62, gkReaction: 0.45, aiPassChance: 0.25, label: 'Learn the ropes' },
+  'PRO': { aiSpeed: 122, aiTackle: 1.05, aiShotError: 38, gkReaction: 0.68, aiPassChance: 0.5, label: 'A real contest' },
+  'WORLD CLASS': { aiSpeed: 140, aiTackle: 1.6, aiShotError: 20, gkReaction: 0.85, aiPassChance: 0.7, label: 'Egoists only' },
 };
 
 export type MatchConfig = {

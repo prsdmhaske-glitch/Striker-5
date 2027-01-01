@@ -325,12 +325,12 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       if (ball.owner === me) {
         const mate = pickPassTarget(me, home, through);
         if (!mate) return;
-        const lead = through ? 120 : 26;
-        const travel = clamp(dist(me, mate) / 520, 0.15, 0.85);
+        const lead = through ? 85 : 20;
+        const travel = clamp(dist(me, mate) / 380, 0.15, 0.9);
         const tx = clamp(mate.x + mate.vx * travel + (through ? 95 : 0), 30, W - 30);
         const ty = clamp(mate.y + mate.vy * travel, 30, H - 30);
         const d = Math.hypot(tx - ball.x, ty - ball.y);
-        kickBall(me, tx, ty, clamp(d * 2.1 + lead, 340, through ? 640 : 560));
+        kickBall(me, tx, ty, clamp(d * 1.55 + lead, 250, through ? 480 : 420));
         ball.shotBy = null;
         controlled = home.indexOf(mate);
         stats.passes += 1; pStat(me.char.name).passes += 1;
@@ -346,17 +346,17 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           // Lunge toward the carrier; reach + closing speed decide it.
           const dx = owner.x - me.x; const dy = owner.y - me.y;
           const d = Math.hypot(dx, dy) || 1;
-          me.vx += (dx / d) * 210; me.vy += (dy / d) * 210;
+          me.vx += (dx / d) * 145; me.vy += (dy / d) * 145;
         }
-        if (owner && owner.team === 'AWAY' && dist(me, owner) < 56 && owner.skillT <= 0) {
+        if (owner && owner.team === 'AWAY' && dist(me, owner) < 44 && owner.skillT <= 0) {
           const closing = Math.hypot(me.vx - owner.vx, me.vy - owner.vy);
-          const chance = clamp(0.34 + me.char.tackle / 260 + closing / 1400, 0.15, 0.92);
+          const chance = clamp(0.34 + me.char.tackle / 260 + closing / 950, 0.15, 0.92);
           if (Math.random() < chance) {
             if (Math.random() < 0.3) {
               // Ball spills loose instead of sticking to the tackler.
               ball.owner = null;
-              ball.vx = me.vx * 0.7 + (Math.random() - 0.5) * 160;
-              ball.vy = me.vy * 0.7 + (Math.random() - 0.5) * 160;
+              ball.vx = me.vx * 0.7 + (Math.random() - 0.5) * 115;
+              ball.vy = me.vy * 0.7 + (Math.random() - 0.5) * 115;
             } else {
               ball.owner = me;
             }
@@ -395,16 +395,16 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       if ((skillCds[skill] ?? 0) > 0) { setMessage(`${skill} recharging…`); return; }
       const dir = Math.hypot(aim.x, aim.y) > 0.25 ? aim : { x: me.face, y: 0 };
       const perfect = defDist >= 40 && defDist <= 78 && ball.owner === me;
-      const burstBase = 300 + me.char.flair * 1.6 + (beastT > 0 ? 70 : 0);
+      const burstBase = 168 + me.char.flair * 0.82 + (beastT > 0 ? 42 : 0);
       me.anim = skill; me.animT = 0.5;
       if (skill === 'NUTMEG' && nearestDef) {
         ball.owner = null;
-        ball.vx = 430; ball.vy = (nearestDef.y - me.y) * 0.4; ball.shotBy = null;
-        me.vx = burstBase * 1.05; me.vy = (me.y < nearestDef.y ? -1 : 1) * 150;
+        ball.vx = 305; ball.vy = (nearestDef.y - me.y) * 0.35; ball.shotBy = null;
+        me.vx = burstBase * 1.05; me.vy = (me.y < nearestDef.y ? -1 : 1) * 105;
         if (nearestDef) nearestDef.tackleT = 0.6;
       } else if (skill === 'RAINBOW FLICK' && ball.owner === me) {
         ball.owner = null;
-        ball.vx = dir.x * 330; ball.vy = dir.y * 200; ball.vz = 330; ball.shotBy = null;
+        ball.vx = dir.x * 240; ball.vy = dir.y * 150; ball.vz = 205; ball.shotBy = null;
         me.vx = dir.x * burstBase; me.vy = dir.y * burstBase * 0.7;
       } else if (skill === 'ROULETTE') {
         me.vx = dir.x * burstBase * 0.55; me.vy = dir.y * burstBase * 0.95;
@@ -460,7 +460,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         const kind = ball.z > 52 ? 'BICYCLE KICK' : ball.z > 32 ? 'VOLLEY' : 'HEADER';
         me.anim = kind; me.animT = 0.6; me.kickT = 0.4;
         const targetY = H / 2 + (Math.random() * 2 - 1) * (kind === 'HEADER' ? 52 : 40);
-        kickBall(me, W + 30, targetY, kind === 'HEADER' ? 560 : 720, kind === 'BICYCLE KICK' ? 90 : 30);
+        kickBall(me, W + 30, targetY, kind === 'HEADER' ? 430 : 560, kind === 'BICYCLE KICK' ? 65 : 22);
         ball.shotBy = 'HOME'; ball.curve = 0;
         stats.shots += 1; pStat(me.char.name).shots += 1;
         addBeast(0.14);
@@ -478,9 +478,9 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const aim = inputVec();
       const corner = aim.y < -0.2 ? GOAL_TOP + 14 : aim.y > 0.2 ? GOAL_BOTTOM - 14 : (me.y < H / 2 ? GOAL_BOTTOM - 14 : GOAL_TOP + 14);
       // Aim just outside the corner, curl it back in.
-      kickBall(me, W + 24, corner + (corner < H / 2 ? -22 : 22), 545 + me.char.shot * 1.1, 95);
+      kickBall(me, W + 24, corner + (corner < H / 2 ? -22 : 22), 405 + me.char.shot * 0.85, 68);
       ball.shotBy = 'HOME';
-      ball.curve = (corner < H / 2 ? 1 : -1) * 175;
+      ball.curve = (corner < H / 2 ? 1 : -1) * 125;
       stats.shots += 1; pStat(me.char.name).shots += 1;
       if (corner < H / 2) tendencies.shotUp += 1; else tendencies.shotDown += 1;
       addBeast(0.07);
@@ -498,8 +498,8 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         if (pens.phase !== 'aim') return;
         const aim = inputVec();
         const taker = home[4]!;
-        const targetY = clamp(H / 2 + aim.y * 62 + (Math.random() * 2 - 1) * (power > 0.9 ? 34 : 12), GOAL_TOP - 30, GOAL_BOTTOM + 30);
-        kickBall(taker, W + 26, targetY, 560 + power * 420, power * 130);
+        const targetY = clamp(H / 2 + aim.y * 44 + (Math.random() * 2 - 1) * (power > 0.9 ? 34 : 12), GOAL_TOP - 30, GOAL_BOTTOM + 30);
+        kickBall(taker, W + 26, targetY, 455 + power * 320, power * 92);
         ball.shotBy = 'HOME'; ball.curve = 0;
         pens.phase = 'flight'; pens.timer = 0;
         stats.shots += 1;
@@ -513,12 +513,12 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const aim = inputVec();
       const spread = (1 - me.char.shot / 130) * 46 + (power > 0.92 ? 42 : 0) + Math.hypot(me.vx, me.vy) * 0.055;
       const targetY = clamp(
-        H / 2 + aim.y * 58 + (Math.random() * 2 - 1) * spread,
+        H / 2 + aim.y * 40 + (Math.random() * 2 - 1) * spread,
         GOAL_TOP - 26, GOAL_BOTTOM + 26,
       );
       const longRange = me.x < W - 390;
-      const speed = (520 + power * 520) * (longRange ? 1.12 : 1) * (beastT > 0 ? 1.14 : 1) * (clutchOn ? 1.05 : 1);
-      kickBall(me, W + 30, targetY, speed, power * 190);
+      const speed = (405 + power * 345) * (longRange ? 1.12 : 1) * (beastT > 0 ? 1.14 : 1) * (clutchOn ? 1.05 : 1);
+      kickBall(me, W + 30, targetY, speed, power * 138);
       ball.shotBy = 'HOME';
       ball.curve = 0;
       stats.shots += 1; pStat(me.char.name).shots += 1;
@@ -565,8 +565,8 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const dy = target.y - p.y;
       const len = Math.hypot(dx, dy);
       // Arrive behaviour: ease off near the target instead of orbiting it.
-      const desired = len < 4 ? 0 : speed * clamp(len / 64, 0.18, 1);
-      const accel = 620 + p.char.pace * 5.2; // ~980-1120 px/s^2
+      const desired = len < 4 ? 0 : speed * clamp(len / 52, 0.15, 1);
+      const accel = 320 + p.char.pace * 2.1; // ~450-520 sim/s^2, realistic build-up
       steer(p, len > 0 ? (dx / len) * desired : 0, len > 0 ? (dy / len) * desired : 0, accel, dt);
     };
 
@@ -677,7 +677,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const gkAway = away[0]!;
       const gkHome = home[0]!;
       if (pens.phase === 'aim') {
-        steer(gkAway, 0, (H / 2 + Math.sin(performance.now() / 300) * 26 - gkAway.y) * 6, 900, dt);
+        steer(gkAway, 0, (H / 2 + Math.sin(performance.now() / 300) * 20 - gkAway.y) * 5, 560, dt);
         integratePlayers(dt);
         pensMsgTimer -= dt;
         if (pensMsgTimer <= 0) {
@@ -691,7 +691,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         const aim = inputVec();
         if (aim.y < -0.4) pens.dive = -1;
         else if (aim.y > 0.4) pens.dive = 1;
-        steer(gkHome, 0, aim.y * 190, 1000, dt);
+        steer(gkHome, 0, aim.y * 140, 620, dt);
         integratePlayers(dt);
         pensMsgTimer -= dt;
         if (pensMsgTimer <= 0) {
@@ -701,7 +701,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         if (pens.timer <= 0) {
           const taker = away[4]!;
           pens.aiTarget = clamp(H / 2 + (Math.random() * 2 - 1) * 58, GOAL_TOP + 6, GOAL_BOTTOM - 6);
-          kickBall(taker, W + 26, pens.aiTarget, 760, 70);
+          kickBall(taker, W + 26, pens.aiTarget, 610, 50);
           ball.shotBy = 'AWAY';
           pens.phase = 'aiFlight'; pens.timer = 0;
           sound.kick(0.7);
@@ -710,7 +710,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       }
       // ball flight (shared physics, simplified)
       ball.x += ball.vx * dt; ball.y += ball.vy * dt;
-      ball.z += ball.vz * dt; ball.vz -= 620 * dt;
+      ball.z += ball.vz * dt; ball.vz -= 345 * dt;
       if (ball.z < 0) { ball.z = 0; ball.vz = 0; }
       ball.spin += dt * 9;
       ball.trail.unshift({ x: ball.x, y: ball.y, z: ball.z });
@@ -722,16 +722,16 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         defendingGK.diveT = 0.6;
         const guess = Math.random() < diff.gkReaction ? Math.sign(ball.y - H / 2) || 1 : (Math.random() < 0.5 ? -1 : 1);
         defendingGK.diveDir = guess;
-        defendingGK.vy += guess * 380;
+        defendingGK.vy += guess * 285;
       }
       if (pens.phase === 'aiFlight' && pens.timer > 0.1 && defendingGK.diveT <= 0) {
         defendingGK.diveT = 0.6;
         defendingGK.diveDir = pens.dive;
-        defendingGK.vy += pens.dive * 420;
+        defendingGK.vy += pens.dive * 310;
       }
       integratePlayers(dt); // keeper dive travels, everyone else settles
       const crossed = ball.x > W - 16;
-      const inGoal = ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 78;
+      const inGoal = ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 48;
       const saved = crossed && inGoal && Math.abs(ball.y - defendingGK.y) < 30 && Math.random() < (pens.phase === 'flight' ? diff.gkReaction : 0.92);
       if (crossed || pens.timer > 1.6) {
         const scored = crossed && inGoal && !saved;
@@ -863,7 +863,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const aim = inputVec();
       const aimLen = Math.hypot(aim.x, aim.y);
       const sprinting = (inputRef.current.sprint || keysRef.current.has('shift')) && staminaVal > 0.03;
-      if (sprinting && aimLen > 0.1) staminaVal = Math.max(0, staminaVal - dt * 0.24);
+      if (sprinting && aimLen > 0.1) staminaVal = Math.max(0, staminaVal - dt * 0.19);
       else staminaVal = Math.min(1, staminaVal + dt * 0.11);
       uiTick += dt;
       if (uiTick > 0.05) {
@@ -875,25 +875,25 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
 
       // --- controlled player movement (with skill-burst momentum) ---
       if (sprinting && aimLen > 0.1) tendencies.sprint += dt;
-      const paceMul = 0.82 + me.char.pace / 320;
-      const baseSpeed = (ball.owner === me ? 198 : 218) * paceMul * (beastT > 0 ? 1.16 : 1) * (clutchOn ? 1.05 : 1) * (1 + momentumVal / 900);
-      const speed = sprinting ? baseSpeed * 1.42 : baseSpeed;
+      const paceMul = 0.9 + me.char.pace / 520;
+      const baseSpeed = (ball.owner === me ? 117 : 131) * paceMul * (beastT > 0 ? 1.16 : 1) * (clutchOn ? 1.05 : 1) * (1 + momentumVal / 900);
+      const speed = sprinting ? baseSpeed * 1.38 : baseSpeed;
       if (me.skillT > 0) {
         // Skill burst keeps its momentum, bleeding off through drag.
         const drag = Math.pow(0.16, dt);
         me.vx *= drag; me.vy *= drag;
-        if (aimLen > 0.08) steer(me, aim.x * speed, aim.y * speed, 420, dt);
+        if (aimLen > 0.08) steer(me, aim.x * speed, aim.y * speed, 300, dt);
       } else if (aimLen > 0.08 && me.lungeCd <= 0) {
         // Analogue magnitude = target speed; reversing direction costs time
         // (turn rate), sprinting wide turns are heavier than close control.
         const curSpeed = Math.hypot(me.vx, me.vy);
         const align = curSpeed > 30 ? (me.vx * aim.x + me.vy * aim.y) / curSpeed : 1;
-        const turnFactor = clamp(0.45 + align * 0.55, 0.3, 1);
-        const accel = (ball.owner === me ? 980 : 1180) * turnFactor * (sprinting ? 0.82 : 1);
+        const turnFactor = clamp(0.34 + align * 0.66, 0.2, 1);
+        const accel = (ball.owner === me ? 455 : 545) * turnFactor * (sprinting ? 0.74 : 1);
         steer(me, aim.x * speed, aim.y * speed, accel, dt);
       } else {
         // Plant and stop: strong but finite deceleration, no ice-skating.
-        steer(me, 0, 0, me.lungeCd > 0 ? 620 : 1500, dt);
+        steer(me, 0, 0, me.lungeCd > 0 ? 400 : 830, dt);
       }
 
       // --- home teammates AI ---
@@ -902,21 +902,21 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         if (i === controlled) return;
         if (ball.owner === p) {
           // Uncontrolled carrier drives forward, then finds you.
-          moveToward(p, { x: W - 90, y: H / 2 + Math.sin(now / 620 + i) * 70 }, 168, dt);
+          moveToward(p, { x: W - 90, y: H / 2 + Math.sin(now / 620 + i) * 70 }, 116, dt);
           if (p.x > W - 300 && Math.random() < dt * 0.8) {
-            kickBall(p, W + 30, H / 2 + (Math.random() * 90 - 45), 600, 60);
+            kickBall(p, W + 30, H / 2 + (Math.random() * 72 - 36), 495, 42);
             ball.shotBy = 'HOME';
             setMessage(`${p.char.name} shoots!`);
             sound.kick(0.6);
           } else if (Math.random() < dt * 0.35) {
             const mate = nearest(home.slice(1), p, p);
-            if (mate) { kickBall(p, mate.x, mate.y, 430); ball.shotBy = null; sound.pass(); }
+            if (mate) { kickBall(p, mate.x, mate.y, 315); ball.shotBy = null; sound.pass(); }
           }
           return;
         }
         if (p.role === 'GK') {
           const rush = !ball.owner && ball.x < 190 && dist(p, ball) < 150;
-          moveToward(p, rush ? ball : { x: 54, y: clamp(ball.y, GOAL_TOP - 6, GOAL_BOTTOM + 6) }, rush ? 215 : 205, dt);
+          moveToward(p, rush ? ball : { x: 54, y: clamp(ball.y, GOAL_TOP - 6, GOAL_BOTTOM + 6) }, rush ? 136 : 126, dt);
           return;
         }
         const push = homeHasBall ? (p.role === 'FWD' ? 150 : p.role === 'MID' ? 95 : 45) : 0;
@@ -924,7 +924,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           x: clamp(p.home.x + (ball.x - W / 2) * 0.24 + push, 40, W - 60),
           y: clamp(p.home.y + (ball.y - H / 2) * 0.2, 36, H - 36),
         };
-        moveToward(p, target, 158, dt);
+        moveToward(p, target, 110, dt);
       });
 
       // --- away AI ---
@@ -936,7 +936,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           moveToward(p, { x: 30, y: clamp(H / 2 + weave, 60, H - 60) }, diff.aiSpeed * (0.85 + p.char.pace / 400), dt);
           if (p.x < 300 && Math.random() < dt * 1.1) {
             const err = (Math.random() * 2 - 1) * diff.aiShotError;
-            kickBall(p, -30, H / 2 + err, 590, 55);
+            kickBall(p, -30, H / 2 + err, 490, 40);
             ball.shotBy = 'AWAY';
             setMessage(`${p.char.name} shoots for ${config.awayClub.name}!`);
             sound.kick(0.6);
@@ -944,7 +944,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           } else if (aiPassTimer <= 0 && Math.random() < diff.aiPassChance) {
             const mate = nearest(away.slice(1), p, p);
             if (mate && mate.x < p.x + 160) {
-              kickBall(p, mate.x, mate.y, 450);
+              kickBall(p, mate.x, mate.y, 330);
               ball.shotBy = null;
               aiPassTimer = 1.6 + Math.random() * 1.6;
               sound.pass();
@@ -955,14 +955,14 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         if (p.role === 'GK') {
           const rush = !ball.owner && ball.x > W - 190 && dist(p, ball) < 150;
           const shotBias = tendencies.shotUp > tendencies.shotDown + 1 ? -16 : tendencies.shotDown > tendencies.shotUp + 1 ? 16 : 0;
-          moveToward(p, rush ? ball : { x: W - 54, y: clamp(ball.y + shotBias, GOAL_TOP - 6, GOAL_BOTTOM + 6) }, rush ? 215 : 200 + diff.gkReaction * 40, dt);
+          moveToward(p, rush ? ball : { x: W - 54, y: clamp(ball.y + shotBias, GOAL_TOP - 6, GOAL_BOTTOM + 6) }, rush ? 136 : 118 + diff.gkReaction * 26, dt);
           return;
         }
         if (p === awayPresser && ball.owner?.team !== 'AWAY') {
           // Adaptive AI: reads your tendencies and adjusts.
           const sprintHeavy = tendencies.play > 12 && tendencies.sprint / Math.max(1, tendencies.play) > 0.22;
           const skillHeavy = tendencies.skill >= 4;
-          const waveBoost = config.gameMode === 'SURVIVAL' ? (wave - 1) * 9 : 0;
+          const waveBoost = config.gameMode === 'SURVIVAL' ? (wave - 1) * 5 : 0;
           const pressTarget = sprintHeavy && ball.owner
             ? { x: ball.owner.x + 46, y: ball.owner.y } // drop goal-side vs sprinters
             : skillHeavy && ball.owner && dist(p, ball.owner) < 62
@@ -970,15 +970,15 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
               : (ball.owner ?? ball);
           moveToward(p, pressTarget, diff.aiSpeed + 12 + waveBoost, dt);
           // AI tackle attempt
-          if (ball.owner === me && dist(p, me) < 40 && me.skillT <= 0 && Math.random() < dt * diff.aiTackle * 1.5) {
+          if (ball.owner === me && dist(p, me) < 34 && me.skillT <= 0 && Math.random() < dt * diff.aiTackle * 1.5) {
             p.tackleT = 0.38;
             const dx = me.x - p.x; const dy = me.y - p.y;
             const d = Math.hypot(dx, dy) || 1;
-            p.vx += (dx / d) * 190; p.vy += (dy / d) * 190;
+            p.vx += (dx / d) * 138; p.vy += (dy / d) * 138;
             if (Math.random() < 0.35) {
               ball.owner = null;
-              ball.vx = p.vx * 0.65 + (Math.random() - 0.5) * 150;
-              ball.vy = p.vy * 0.65 + (Math.random() - 0.5) * 150;
+              ball.vx = p.vx * 0.65 + (Math.random() - 0.5) * 110;
+              ball.vy = p.vy * 0.65 + (Math.random() - 0.5) * 110;
             } else {
               ball.owner = p;
             }
@@ -993,7 +993,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           moveToward(p, {
             x: clamp(p.home.x + (ball.x - W / 2) * 0.22 + drop, 60, W - 40),
             y: clamp(p.home.y + (ball.y - H / 2) * 0.18 + passBias, 36, H - 36),
-          }, diff.aiSpeed * 0.82 + (config.gameMode === 'SURVIVAL' ? (wave - 1) * 7 : 0), dt);
+          }, diff.aiSpeed * 0.82 + (config.gameMode === 'SURVIVAL' ? (wave - 1) * 4 : 0), dt);
         }
       });
 
@@ -1010,10 +1010,10 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         // Sprinting knocks it further ahead (heavier touch, easier to steal);
         // close control keeps it tight. Ball chases the touch point with
         // spring physics so turns and stops look natural.
-        const knock = o === me && sprinting ? 34 : oSpeed > 230 ? 27 : 20;
+        const knock = o === me && sprinting ? 19 : oSpeed > 150 ? 16 : 13;
         const tx = o.x + dirx * knock;
         const ty = o.y + diry * knock;
-        const spring = o.skillT > 0 ? 16 : 11;
+        const spring = o.skillT > 0 ? 15 : 12.5;
         ball.vx += ((tx - ball.x) * spring + o.vx - ball.vx) * Math.min(1, dt * 14);
         ball.vy += ((ty - ball.y) * spring + o.vy - ball.vy) * Math.min(1, dt * 14);
         ball.x += ball.vx * dt;
@@ -1022,7 +1022,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         ball.spin += oSpeed * dt * 0.04;
         if (ball.trail.length) ball.trail.length = 0;
         // Heavy touch at full sprint can run away from you.
-        if (dist(o, ball) > 58 && o.skillT <= 0) {
+        if (dist(o, ball) > 42 && o.skillT <= 0) {
           ball.owner = null; ball.shotBy = null;
           setMessage('Heavy touch — ball runs loose!');
         }
@@ -1030,7 +1030,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         ball.x += ball.vx * dt;
         ball.y += ball.vy * dt;
         ball.z += ball.vz * dt;
-        ball.vz -= 620 * dt;
+        ball.vz -= 345 * dt;
         if (ball.curve !== 0) {
           ball.vy += ball.curve * dt;
           ball.curve *= Math.pow(0.25, dt);
@@ -1044,7 +1044,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           // Rolling resistance: linear + quadratic, lower on a wet pitch.
           const spd = Math.hypot(ball.vx, ball.vy);
           if (spd > 0) {
-            const decel = (config.weather === 'RAIN' ? 150 : 235) + spd * 0.32;
+            const decel = (config.weather === 'RAIN' ? 105 : 165) + spd * 0.3;
             const next = Math.max(0, spd - decel * dt);
             ball.vx *= next / spd; ball.vy *= next / spd;
           }
@@ -1061,7 +1061,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         // Goalposts
         for (const gx of [24, W - 24]) {
           for (const gy of [GOAL_TOP, GOAL_BOTTOM]) {
-            if (Math.hypot(ball.x - gx, ball.y - gy) < 13 && ball.z < 80) {
+            if (Math.hypot(ball.x - gx, ball.y - gy) < 13 && ball.z < 50) {
               ball.vx = -ball.vx * 0.55;
               ball.vy += (ball.y < gy ? -1 : 1) * 130;
               ball.x += ball.vx * 0.02;
@@ -1072,8 +1072,8 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         }
 
         // Goals
-        if (ball.x > W - 14 && ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 78) { goalScored('HOME'); return; }
-        if (ball.x < 14 && ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 78) { goalScored('AWAY'); return; }
+        if (ball.x > W - 14 && ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 48) { goalScored('HOME'); return; }
+        if (ball.x < 14 && ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM && ball.z < 48) { goalScored('AWAY'); return; }
 
         // Side boards bounce (cage-style 5v5)
         if (ball.y < 22) { ball.y = 22; ball.vy = Math.abs(ball.vy) * 0.72; }
@@ -1106,19 +1106,19 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         intercept: for (const team of [home, away]) for (const p of team) {
           const d = dist(p, ball);
           const isGK = p.role === 'GK';
-          const reach = isGK ? 34 : 21;
-          if (d > reach || ball.z > (isGK ? 74 : 46)) continue;
-          if (ball.shotBy && ball.shotBy !== p.team && ballSpeed > 330) {
+          const reach = isGK ? 30 : 19;
+          if (d > reach || ball.z > (isGK ? 54 : 40)) continue;
+          if (ball.shotBy && ball.shotBy !== p.team && ballSpeed > 285) {
             if (isGK) {
               const saveChance = diff.gkReaction * (p.team === 'HOME' ? 1.12 : 1) - ballSpeed / 2600;
               p.diveT = 0.55;
               p.diveDir = ball.y >= p.y ? 1 : -1;
-              p.vy += p.diveDir * 330; // full-stretch dive velocity
-              p.vx += (p.team === 'HOME' ? 1 : -1) * 90;
+              p.vy += p.diveDir * 245; // full-stretch dive velocity
+              p.vx += (p.team === 'HOME' ? 1 : -1) * 65;
               if (Math.random() < saveChance) {
-                ball.vx = -ball.vx * 0.34 + (p.team === 'HOME' ? 190 : -190);
-                ball.vy = (ball.y - H / 2) * 2.4 + (Math.random() - 0.5) * 160;
-                ball.vz = 130;
+                ball.vx = -ball.vx * 0.34 + (p.team === 'HOME' ? 145 : -145);
+                ball.vy = (ball.y - H / 2) * 2.0 + (Math.random() - 0.5) * 120;
+                ball.vz = 92;
                 ball.shotBy = null;
                 ball.lastTouch = p.team;
                 setMessage(p.team === 'HOME' ? `${p.char.name} — WHAT A SAVE!` : `${p.char.name} denies you!`);
@@ -1130,8 +1130,8 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
                 ball.x += ball.vx * 0.045;
               }
             } else if (Math.random() < 0.75) {
-              ball.vx = -ball.vx * 0.3 + (Math.random() - 0.5) * 220;
-              ball.vy = -ball.vy * 0.3 + (Math.random() - 0.5) * 220;
+              ball.vx = -ball.vx * 0.3 + (Math.random() - 0.5) * 165;
+              ball.vy = -ball.vy * 0.3 + (Math.random() - 0.5) * 165;
               ball.shotBy = null;
               ball.lastTouch = p.team;
               setMessage(`Blocked by ${p.char.name}!`);
@@ -1146,10 +1146,10 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
             ? -((ball.vx / ballSpeed) * (p.team === 'HOME' ? 1 : -1))
             : 0;
           const controlChance = clamp(
-            1.12 - ballSpeed / 720 + controlSkill / 420 + facing * 0.08,
+            1.12 - ballSpeed / 560 + controlSkill / 420 + facing * 0.08,
             0.05, 0.98,
           );
-          if (ballSpeed < 640 && Math.random() < controlChance) {
+          if (ballSpeed < 500 && Math.random() < controlChance) {
             ball.owner = p;
             ball.lastTouch = p.team;
             ball.shotBy = null;
@@ -1159,9 +1159,9 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
             if (p.team === 'HOME') controlled = home.indexOf(p);
             break intercept;
           }
-          if (ballSpeed >= 300) {
-            ball.vx = -ball.vx * 0.28 + p.vx * 0.5 + (Math.random() - 0.5) * 140;
-            ball.vy = -ball.vy * 0.28 + p.vy * 0.5 + (Math.random() - 0.5) * 140;
+          if (ballSpeed >= 240) {
+            ball.vx = -ball.vx * 0.28 + p.vx * 0.5 + (Math.random() - 0.5) * 105;
+            ball.vy = -ball.vy * 0.28 + p.vy * 0.5 + (Math.random() - 0.5) * 105;
             ball.lastTouch = p.team;
             ball.shotBy = null;
             break intercept;
