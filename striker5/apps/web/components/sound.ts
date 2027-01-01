@@ -7,6 +7,7 @@ export class SoundEngine {
   private crowdGain: GainNode | null = null;
   private crowdStarted = false;
   muted = false;
+  volume = 0.9;
 
   unlock() {
     if (typeof window === 'undefined') return;
@@ -15,7 +16,7 @@ export class SoundEngine {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.9;
+      this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -25,7 +26,14 @@ export class SoundEngine {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.03);
+      this.master.gain.setTargetAtTime(m ? 0 : this.volume, this.ctx.currentTime, 0.03);
+    }
+  }
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.ctx && this.master && !this.muted) {
+      this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.03);
     }
   }
 

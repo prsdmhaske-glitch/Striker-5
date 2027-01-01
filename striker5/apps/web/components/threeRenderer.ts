@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { H, SIM_PER_M, W, clamp, type Ball, type Player } from './gameCore';
-import type { Character, Club, MatchConfig } from './matchData';
+import type { CameraMode, Character, Club, MatchConfig, QualityMode } from './matchData';
 
 // Stage 1 3D renderer: draws the existing simulation state with Three.js.
 // Gameplay/physics/AI stay in GameCanvas; this module only renders.
@@ -8,6 +8,7 @@ import type { Character, Club, MatchConfig } from './matchData';
 export type RenderState = {
   home: Player[]; away: Player[]; ball: Ball; controlled: number;
   chargePower: number; celebrate: number; beastT: number; now: number;
+  cameraMode: CameraMode;
   replayFrame: { ball: { x: number; y: number; z: number }; home: Array<{ x: number; y: number; face: 1 | -1 }>; away: Array<{ x: number; y: number; face: 1 | -1 }> } | null;
   confetti: Array<{ x: number; y: number; r: number; c: string }>;
 };
@@ -43,7 +44,7 @@ type Rig = {
   root: THREE.Group; hips: THREE.Group; torso: THREE.Group; head: THREE.Group;
   armL: THREE.Group; armR: THREE.Group; foreL: THREE.Group; foreR: THREE.Group;
   legL: THREE.Group; legR: THREE.Group; shinL: THREE.Group; shinR: THREE.Group;
-  ring: THREE.Mesh; label: THREE.Sprite; heading: number; phase: number;
+  ring: THREE.Mesh; label: THREE.Sprite; heading: number; phase: number; prevSpeed: number; settle: number;
   pose: Record<string, number>;
 };
 
@@ -180,7 +181,7 @@ function buildPlayer(char: Character, club: Club, isGk: boolean): Rig {
   return {
     root, hips, torso, head, armL: aL.shoulder, armR: aR.shoulder, foreL: aL.elbow, foreR: aR.elbow,
     legL: lL.hip, legR: lR.hip, shinL: lL.knee, shinR: lR.knee, ring, label,
-    heading: 0, phase: Math.random() * 6, pose: {},
+    heading: 0, phase: Math.random() * 6, prevSpeed: 0, settle: 0, pose: {},
   };
 }
 
@@ -246,6 +247,8 @@ export class StrikerRenderer {
   private tmpColor = new THREE.Color();
   private tmpV = new THREE.Vector3();
   private config: MatchConfig;
+  private quality: QualityMode = 'BALANCED';
+  private crowdPoints: THREE.Points | null = null;
 
   constructor(canvas: HTMLCanvasElement, config: MatchConfig) {
     this.config = config;
@@ -473,6 +476,7 @@ export class StrikerRenderer {
         }`,
     });
     const points = new THREE.Points(geo, material);
+    this.crowdPoints = points;
     points.frustumCulled = false;
     this.scene.add(points);
     return material;
@@ -491,10 +495,18 @@ export class StrikerRenderer {
     this.scene.add(this.rain);
   }
 
+  setQuality(q: QualityMode) {
+    this.quality = q;
+    this.renderer.shadowMap.enabled = q !== 'PERFORMANCE';
+    if (this.crowdPoints) this.crowdPoints.visible = q !== 'PERFORMANCE';
+  }
+
   resize(canvas: HTMLCanvasElement) {
     const w = Math.max(320, canvas.clientWidth || window.innerWidth);
     const h = Math.max(240, canvas.clientHeight || window.innerHeight);
-    const dpr = clamp(Math.min(window.devicePixelRatio || 1, 1.75, 1920 / w), 0.75, 1.75);
+    const cap = this.quality === 'HIGH' ? 2 : this.quality === 'BALANCED' ? 1.75 : 1.15;
+    const maxW = this.quality === 'HIGH' ? 2560 : this.quality === 'BALANCED' ? 1920 : 1280;
+    const dpr = clamp(Math.min(window.devicePixelRatio || 1, cap, maxW / w), 0.75, cap);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -504,31 +516,59 @@ export class StrikerRenderer {
 
   private posePlayer(rig: Rig, p: Player, dt: number, now: number, controlled: boolean, beast: boolean) {
     const speed = Math.hypot(p.vx, p.vy) / SIM_PER_M; // m/s
-    const moving = speed > 0.7;
-    if (moving) rig.phase += dt * (3.4 + speed * 1.35); // stride matched to speed
-    const targetHeading = moving ? Math.atan2(p.vy, p.vx) : (p.face > 0 ? 0 : Math.PI);
+    const moving = speed > 0.35;
+    const accel = dt > 0 ? (speed - rig.prevSpeed) / dt : 0;
+    rig.prevSpeed = speed;
+    // Stride length grows walk -> jog -> sprint; phase follows distance
+    // travelled, so feet plant instead of skating at a fixed cadence.
+    const strideLen = clamp(0.55 + speed * 0.24, 0.55, 2.15);
+    if (moving) rig.phase += (speed * dt / strideLen) * Math.PI;
+    if (p.shuffleT > 0) rig.phase += dt * 17; // quick adjustment steps
+    const targetHeading = p.heading;
     const prevHeading = rig.heading;
-    rig.heading = angleDamp(rig.heading, targetHeading, 9, dt);
+    // Body rotation lags the sim heading a touch, more at sprint speed.
+    rig.heading = angleDamp(rig.heading, targetHeading, speed > 6 ? 6.5 : 10, dt);
     const turnRate = dt > 0 ? (rig.heading - prevHeading) / dt : 0;
 
     const P = rig.pose;
     const set = (k: string, v: number, l = 13) => { P[k] = damp(P[k] ?? 0, v, l, dt); return P[k]!; };
-    const runAmp = clamp(speed / 6.2, 0, 1);
+    const runAmp = clamp(speed / 7.4, 0, 1);
+    const walkAmp = clamp(speed / 2.2, 0, 1);
     const ph = rig.phase;
-    let legSwing = Math.sin(ph) * (0.25 + runAmp * 0.85);
-    let kneeBend = Math.max(0, -Math.cos(ph)) * (0.25 + runAmp * 1.05);
-    let armSwing = Math.sin(ph) * (0.18 + runAmp * 0.75);
-    let bob = Math.abs(Math.sin(ph)) * 0.075 * runAmp;
-    let lean = clamp(speed * 0.028, 0, 0.3);
-    let rootY = 0; let roll = clamp(-turnRate * 0.1, -0.3, 0.3); let pitch = 0; let spin = 0;
-    let armRaise = 0; let crouch = 0;
-
-    if (!moving) { // idle / ready stance
-      legSwing = 0.06; kneeBend = 0.16; armSwing = Math.sin(now / 620 + rig.phase) * 0.07;
-      bob = Math.sin(now / 540 + rig.phase) * 0.012; lean = 0.05;
-      if (p.role === 'GK') { crouch = 0.16; armRaise = 0.55; legSwing = 0.22; }
+    // Shaped swing: planted leg sweeps back steadily, recovery leg folds.
+    const swingShape = Math.sin(ph) + Math.sin(ph * 2) * 0.08;
+    let legSwing = swingShape * (0.16 + walkAmp * 0.3 + runAmp * 0.62);
+    let kneeBend = Math.max(0, -Math.cos(ph)) * (0.18 + runAmp * 1.15);
+    let armSwing = Math.sin(ph) * (0.1 + walkAmp * 0.22 + runAmp * 0.62);
+    let bob = Math.abs(Math.sin(ph)) * (0.018 + runAmp * 0.07);
+    let lean = clamp(speed * 0.026 + accel * 0.018, -0.08, 0.34);
+    let rootY = 0; let roll = clamp(-turnRate * 0.13, -0.38, 0.38); let pitch = 0; let spin = 0;
+    let armRaise = 0; let crouch = runAmp * 0.035;
+    if (p.shuffleT > 0) {
+      const sh = clamp(p.shuffleT / 0.32, 0, 1);
+      legSwing = Math.sin(ph) * 0.34 * sh; crouch += 0.09 * sh;
+      roll += Math.sin(ph * 0.5) * 0.12 * sh; armSwing *= 0.45;
     }
-    if (p.kickT > 0) { const k = 1 - p.kickT / 0.4; legSwing = Math.sin(k * Math.PI) * 1.5 - 0.4; kneeBend = (1 - k) * 1.1; lean += 0.14; }
+    if (accel < -4.5 && speed < 3.2) rig.settle = 1; // braking into a stop
+    rig.settle = Math.max(0, rig.settle - dt * 2.6);
+    if (rig.settle > 0 && speed < 2.4) {
+      crouch += Math.sin(rig.settle * Math.PI) * 0.1;
+      legSwing += 0.24 * rig.settle; lean -= 0.1 * rig.settle;
+    }
+
+    if (!moving) { // idle / ready stance, weight shifting
+      legSwing = 0.08 + Math.sin(now / 900 + rig.phase) * 0.035; kneeBend = 0.18;
+      armSwing = Math.sin(now / 620 + rig.phase) * 0.07;
+      bob = Math.sin(now / 540 + rig.phase) * 0.012; lean = 0.05; crouch += 0.025;
+      if (p.role === 'GK') { crouch = 0.17; armRaise = 0.55; legSwing = 0.24; }
+    }
+    if (p.stumbleT > 0) {
+      const st = clamp(p.stumbleT / 0.45, 0, 1);
+      pitch += 0.42 * st; roll += Math.sin(now / 55) * 0.22 * st;
+      armRaise = Math.max(armRaise, 1.15 * st); crouch += 0.12 * st;
+      legSwing = Math.sin(ph * 1.7) * 0.55 * st;
+    }
+    if (p.kickT > 0) { const k = 1 - clamp(p.kickT,0,0.4) / 0.4; legSwing = Math.sin(k * Math.PI) * 1.5 - 0.4; kneeBend = (1 - k) * 1.1; lean += Math.sin(k*Math.PI)*0.16 - 0.05; armSwing = -0.8*Math.sin(k*Math.PI); }
     if (p.tackleT > 0) { const k = clamp(p.tackleT / 0.4, 0, 1); pitch = -0.95 * k; rootY = -0.52 * k; legSwing = 1.15 * k; armRaise = 0.7 * k; }
     if (p.diveT > 0) { const k = Math.sin(clamp(1 - p.diveT / 0.6, 0, 1) * Math.PI);
       roll += (p.diveDir >= 0 ? -1 : 1) * 1.35 * k; rootY = 0.55 * k; armRaise = 2.5 * k; legSwing = 0.5 * k; }
@@ -550,6 +590,7 @@ export class StrikerRenderer {
     rig.hips.position.y = 0.98 - set('crouch', crouch) + set('bob', bob, 18);
     rig.hips.rotation.z = set('pitch', pitch, 11);
     rig.hips.rotation.x = set('roll', roll, 11);
+    rig.hips.rotation.y = set('hipYaw', clamp(turnRate * 0.16, -0.45, 0.45) + (p.shuffleT > 0 ? Math.sin(ph*0.5)*0.22 : 0), 10);
     rig.torso.rotation.z = -set('lean', lean, 10);
     rig.head.rotation.z = set('lean', lean, 10) * 0.55;
     rig.legL.rotation.z = set('legL', legSwing, 20);
@@ -660,16 +701,33 @@ export class StrikerRenderer {
     // Narrow/portrait screens pull back so play stays readable; iPad
     // landscape (4:3) and desktop (16:9) stay at the close broadcast framing.
     const aspectFit = clamp(1.34 / Math.max(0.45, this.camera.aspect), 1, 2.15);
-    const desired = frame
-      ? this.tmpV.set(wx * 0.85, 4.6 * aspectFit, 16.5 * aspectFit)
-      : this.tmpV.set(wx * 0.6, (12.2 - finalThird * 2.0) * aspectFit, (22.5 - finalThird * 3.0) * aspectFit);
-    this.camPos.x = damp(this.camPos.x, desired.x, 2.6, dt);
-    this.camPos.y = damp(this.camPos.y, desired.y, 2.6, dt);
-    this.camPos.z = damp(this.camPos.z, desired.z, 2.6, dt);
+    const me = state.home[state.controlled]!;
+    let desired: THREE.Vector3;
+    let tx = wx * 0.76; let ty = 0; let tz = -2.2;
+    if (frame) {
+      desired = this.tmpV.set(wx * 0.85, 4.6 * aspectFit, 16.5 * aspectFit);
+      tx = wx * 0.96; ty = 1.2; tz = SZ(by) * 0.7;
+    } else if (state.cameraMode === 'CLOSE') {
+      desired = this.tmpV.set(wx * 0.68, (8.4 - finalThird * 1.2) * aspectFit, (16.5 - finalThird * 2) * aspectFit);
+      tx = wx * 0.82; tz = SZ(by) * 0.35 - 1.2;
+    } else if (state.cameraMode === 'BEHIND') {
+      // FC Mobile-style behind-player: sit behind/above the controlled
+      // player, looking past them toward the ball and attacking goal.
+      const hx = Math.cos(me.heading); const hz = Math.sin(me.heading);
+      const px = SX(me.rx); const pz = SZ(me.ry);
+      desired = this.tmpV.set(px - hx * 8.5, 5.6 * aspectFit, pz - hz * 8.5 + 3.2);
+      tx = px + hx * 7 + (wx - px) * 0.25; ty = 1.1; tz = pz + hz * 7 + (SZ(by) - pz) * 0.25;
+    } else {
+      desired = this.tmpV.set(wx * 0.6, (12.2 - finalThird * 2.0) * aspectFit, (22.5 - finalThird * 3.0) * aspectFit);
+    }
+    const camLambda = state.cameraMode === 'BEHIND' && !frame ? 4.2 : 2.6;
+    this.camPos.x = damp(this.camPos.x, desired.x, camLambda, dt);
+    this.camPos.y = damp(this.camPos.y, desired.y, camLambda, dt);
+    this.camPos.z = damp(this.camPos.z, desired.z, camLambda, dt);
     this.camera.position.copy(this.camPos);
-    this.camTarget.x = damp(this.camTarget.x, wx * (frame ? 0.96 : 0.76), 3.2, dt);
-    this.camTarget.y = damp(this.camTarget.y, frame ? 1.2 : 0, 3.2, dt);
-    this.camTarget.z = damp(this.camTarget.z, frame ? SZ(by) * 0.7 : -2.2, 3.2, dt);
+    this.camTarget.x = damp(this.camTarget.x, tx, 3.4, dt);
+    this.camTarget.y = damp(this.camTarget.y, ty, 3.4, dt);
+    this.camTarget.z = damp(this.camTarget.z, tz, 3.4, dt);
     this.camera.lookAt(this.camTarget);
 
     this.renderer.render(this.scene, this.camera);

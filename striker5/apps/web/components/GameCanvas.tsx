@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  ARCHETYPES, CLUBS, DIFFICULTY_SETTINGS, FORMATIONS, type MatchConfig,
+  ARCHETYPES, CLUBS, DEFAULT_SETTINGS, DIFFICULTY_SETTINGS, FORMATIONS,
+  type CameraMode, type GameSettings, type MatchConfig, type QualityMode,
 } from './matchData';
 import {
   ACHIEVEMENTS, applyResult, loadProgress, type MatchResult, type Progress,
@@ -15,12 +16,9 @@ import {
   type Ball, type Player, type Team, type Vec,
 } from './gameCore';
 import { SetupScreen } from './SetupScreen';
+import { MatchSettings } from './MatchSettings';
 import { StrikerRenderer } from './threeRenderer';
-
-// ---------------------------------------------------------------------------
-// Striker 5 match engine: canvas 2.5D stadium, animated original anime-style
 // striker characters, analogue controls and generated WebAudio sound.
-// ---------------------------------------------------------------------------
 
 // ============================ MATCH ============================
 
@@ -36,10 +34,12 @@ type PostStats = {
   highlights: string[]; wave: number;
 };
 
-function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onChangeTeams, onRematch, onFinish, onNextMatch, nextLabel }: {
+function Match({ config, sound, muted, settings, onSettings, onToggleMute, onExit, onFullscreen, onChangeTeams, onRematch, onFinish, onNextMatch, nextLabel }: {
   config: MatchConfig;
   sound: SoundEngine;
   muted: boolean;
+  settings: GameSettings;
+  onSettings: (s: GameSettings) => void;
   onToggleMute: () => void;
   onExit: () => void;
   onFullscreen: () => void;
@@ -72,6 +72,12 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
   const [postStats, setPostStats] = useState<PostStats | null>(null);
   const [commentary, setCommentary] = useState('🎙 The stadium is electric tonight!');
   const joyPointer = useRef<number | null>(null);
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pressed, setPressed] = useState<Record<string, boolean>>({});
+  const cycleCameraRef = useRef<() => void>(() => {});
 
   const setPausedBoth = (p: boolean) => { pausedRef.current = p; setPaused(p); };
 
@@ -89,6 +95,9 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
     const resizeObs = typeof ResizeObserver !== 'undefined' && renderer
       ? new ResizeObserver(() => renderer?.resize(canvas)) : null;
     resizeObs?.observe(canvas);
+    renderer?.setQuality(settingsRef.current.quality);
+    let appliedQuality = settingsRef.current.quality;
+    let minimapTick = 0;
 
     const diff = DIFFICULTY_SETTINGS[config.difficulty];
     const arch = ARCHETYPES.find((a) => a.id === config.archetype) ?? ARCHETYPES[0]!;
@@ -212,18 +221,40 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       return inputState;
     };
 
-    // Steering: accelerate toward a desired velocity with a turn-rate limit,
-    // so players plant, turn and stop naturally instead of snapping/sliding.
+    const angleDiff = (a: number, b: number) => {
+      let d = (b - a) % (Math.PI * 2);
+      if (d > Math.PI) d -= Math.PI * 2;
+      if (d < -Math.PI) d += Math.PI * 2;
+      return d;
+    };
     const steer = (p: Player, desVx: number, desVy: number, accel: number, dt: number) => {
+      const desSpeed = Math.hypot(desVx, desVy);
+      const curSpeed = Math.hypot(p.vx, p.vy);
+      if (desSpeed > 12) {
+        const want = Math.atan2(desVy, desVx);
+        const turn = Math.abs(angleDiff(p.desiredHeading, want));
+        if (turn > 0.72 && curSpeed > 42 && p.shuffleT <= 0) p.shuffleT = 0.32;
+        p.desiredHeading = want;
+      }
       const dvx = desVx - p.vx;
       const dvy = desVy - p.vy;
       const dv = Math.hypot(dvx, dvy);
-      const maxDelta = accel * dt;
-      if (dv <= maxDelta || dv === 0) { p.vx = desVx; p.vy = desVy; }
-      else { p.vx += (dvx / dv) * maxDelta; p.vy += (dvy / dv) * maxDelta; }
+      if (dv === 0) return;
+      const braking = desSpeed < curSpeed * 0.72;
+      const align = curSpeed > 20 && desSpeed > 20
+        ? (p.vx * desVx + p.vy * desVy) / (curSpeed * desSpeed) : 1;
+      // Launch curve: gentle first step, strongest mid-acceleration,
+      // feathered as target speed is reached. Reversals cost the most.
+      const ratio = clamp(curSpeed / Math.max(60, desSpeed), 0, 1);
+      const curve = braking ? 1.28 : 0.58 + Math.sin(Math.min(1, ratio) * Math.PI) * 0.62;
+      const turnCost = clamp(0.42 + align * 0.58, 0.24, 1);
+      const effAccel = accel * curve * (braking ? 1 : turnCost) * (p.stumbleT > 0 ? 0.45 : 1);
+      // Smooth approach caps the final snap into the desired velocity.
+      const maxDelta = Math.min(effAccel * dt, dv * Math.min(1, dt * 7.5) + effAccel * dt * 0.35);
+      p.vx += (dvx / dv) * maxDelta;
+      p.vy += (dvy / dv) * maxDelta;
     };
 
-    // Integrate every player once per step + soft body separation/collisions.
     const integratePlayers = (dt: number) => {
       for (const team of [home, away]) {
         for (const p of team) {
@@ -234,6 +265,12 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           if (p.y < 24) { p.y = 24; if (p.vy < 0) p.vy = 0; }
           if (p.y > H - 24) { p.y = H - 24; if (p.vy > 0) p.vy = 0; }
           if (Math.abs(p.vx) > 28) p.face = p.vx > 0 ? 1 : -1;
+          // Heading turns like a body, not a cursor: quick at a walk,
+          // wider/heavier at sprint, and it chases desired direction.
+          const spd = Math.hypot(p.vx, p.vy);
+          const targetH = spd > 18 ? p.desiredHeading : p.heading;
+          const maxTurn = (spd > 165 ? 3.4 : spd > 105 ? 4.6 : 6.4) * dt;
+          p.heading += clamp(angleDiff(p.heading, targetH), -maxTurn, maxTurn);
         }
       }
       for (let i = 0; i < 10; i++) {
@@ -248,13 +285,16 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           const push = ((minD - d) / d) * 0.5;
           a.x -= dx * push; a.y -= dy * push;
           b.x += dx * push; b.y += dy * push;
-          // Damp the closing velocity along the contact normal (body check).
           const nx = dx / d; const ny = dy / d;
           const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
           if (closing > 0) {
             const impulse = closing * 0.42;
             a.vx -= nx * impulse; a.vy -= ny * impulse;
             b.vx += nx * impulse; b.vy += ny * impulse;
+            if (closing > 118) { // heavy body contact: both stumble
+              a.stumbleT = Math.max(a.stumbleT, 0.34);
+              b.stumbleT = Math.max(b.stumbleT, 0.34);
+            }
           }
         }
       }
@@ -332,13 +372,22 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         const d = Math.hypot(tx - ball.x, ty - ball.y);
         kickBall(me, tx, ty, clamp(d * 1.55 + lead, 250, through ? 480 : 420));
         ball.shotBy = null;
+        me.reactT = 0.45;
         controlled = home.indexOf(mate);
         stats.passes += 1; pStat(me.char.name).passes += 1;
         if (mate.y < me.y - 40) tendencies.passUp += 1; else if (mate.y > me.y + 40) tendencies.passDown += 1;
         addBeast(0.03); addMomentum(2);
         setMessage(through ? `Through ball to ${mate.char.name}!` : `${mate.char.name} receives.`);
         sound.pass();
-      } else if (!through) {
+      } else if (through) {
+        const target = ball.owner?.team === 'AWAY' ? ball.owner : ball;
+        const dx = target.x - me.x; const dy = target.y - me.y;
+        const d = Math.hypot(dx, dy) || 1;
+        me.vx += (dx / d) * 118; me.vy += (dy / d) * 118;
+        me.desiredHeading = Math.atan2(dy, dx);
+        setMessage(`${me.char.name} presses!`);
+        sound.click();
+      } else {
         // Defending: tackle / lunge.
         const owner = ball.owner;
         me.tackleT = 0.38;
@@ -361,13 +410,13 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
               ball.owner = me;
             }
             ball.lastTouch = 'HOME'; ball.shotBy = null;
-            owner.tackleT = 0.4; owner.vx *= 0.45; owner.vy *= 0.45;
+            owner.tackleT = 0.4; owner.stumbleT = 0.45; owner.reactT = 0.7; owner.vx *= 0.45; owner.vy *= 0.45;
             setMessage(`${me.char.name} wins it back!`);
             pStat(me.char.name).tackles += 1;
             addBeast(0.1); addMomentum(6);
             sound.tackle(); sound.crowdSwell(0.12, 1.2);
           } else {
-            me.lungeCd = 0.7;
+            me.lungeCd = 0.7; me.stumbleT = 0.38;
             setMessage('Tackle missed!');
             sound.tackle();
           }
@@ -383,6 +432,17 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       if (isPens) { pens.dive = 0; return; } // stay central when saving
       const aim = inputVec();
       const sprinting = inputRef.current.sprint || keysRef.current.has('shift');
+      if (ball.owner !== me) {
+        const target = ball.owner?.team === 'AWAY' ? ball.owner : ball;
+        const dx = target.x - me.x; const dy = target.y - me.y;
+        const d = Math.hypot(dx, dy) || 1;
+        me.anim = 'STEPOVER'; me.animT = 0.35; me.skillT = 0.3; skillCd = 0.9;
+        me.vx += (dx / d) * 150; me.vy += (dy / d) * 150;
+        me.desiredHeading = Math.atan2(dy, dx);
+        setMessage(`${me.char.name} hunts it down!`);
+        sound.skill();
+        return;
+      }
       const nearestDef = nearest(away.slice(1), me);
       const defDist = nearestDef ? dist(me, nearestDef) : 999;
       // Contextual skill selection
@@ -455,6 +515,26 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         return;
       }
       if (ball.owner === me && chargePower < 0) { chargePower = 0; return; }
+      if (ball.owner?.team === 'AWAY') {
+        // Defending SHOOT = block lunge toward carrier/ball line.
+        const dx = ball.owner.x - me.x; const dy = ball.owner.y - me.y;
+        const d = Math.hypot(dx, dy) || 1;
+        me.tackleT = 0.34;
+        me.vx += (dx / d) * 132; me.vy += (dy / d) * 132;
+        me.desiredHeading = Math.atan2(dy, dx);
+        setMessage(`${me.char.name} throws a block in!`);
+        sound.tackle();
+        return;
+      }
+      if (!ball.owner && dist(me, ball) < 44 && ball.z <= 16) {
+        // Loose ground ball: first-time clearance upfield.
+        me.kickT = 0.36;
+        kickBall(me, W - 60, clamp(ball.y + (me.y < H / 2 ? -70 : 70), 50, H - 50), 430, 55);
+        ball.shotBy = null;
+        setMessage(`${me.char.name} clears first time!`);
+        sound.kick(0.55);
+        return;
+      }
       // Contextual special shot on a loose airborne ball
       if (!ball.owner && dist(me, ball) < 52 && ball.z > 16) {
         const kind = ball.z > 52 ? 'BICYCLE KICK' : ball.z > 32 ? 'VOLLEY' : 'HEADER';
@@ -474,7 +554,23 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
 
     const doFinesse = () => {
       const me = home[controlled];
-      if (!me || ball.owner !== me || finishedGame || celebrate > 0 || replay || isPens) return;
+      if (!me || finishedGame || celebrate > 0 || replay || isPens) return;
+      if (ball.owner !== me) {
+        if (!ball.owner && dist(me, ball) < 46 && ball.z < 34) {
+          me.kickT = 0.36;
+          kickBall(me, W - 70, me.y < H / 2 ? 70 : H - 70, 360, 150);
+          ball.shotBy = null;
+          setMessage(`${me.char.name} chips it clear!`);
+          sound.kick(0.45);
+        } else {
+          const target = ball.owner?.team === 'AWAY' ? ball.owner : ball;
+          me.desiredHeading = Math.atan2(target.y - me.y, target.x - me.x);
+          me.shuffleT = 0.32;
+          setMessage(`${me.char.name} jockeys, goal-side.`);
+          sound.click();
+        }
+        return;
+      }
       const aim = inputVec();
       const corner = aim.y < -0.2 ? GOAL_TOP + 14 : aim.y > 0.2 ? GOAL_BOTTOM - 14 : (me.y < H / 2 ? GOAL_BOTTOM - 14 : GOAL_TOP + 14);
       // Aim just outside the corner, curl it back in.
@@ -550,6 +646,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       if (key === ' ') shootDown();
       if (key === 'p' || key === 'escape') setPausedBoth(!pausedRef.current);
       if (key === 'm') onToggleMute();
+      if (key === 'v') cycleCameraRef.current();
       if (key === 'r' && (pausedRef.current || finishedGame)) { setPausedBoth(false); restart(); }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -564,7 +661,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       const dx = target.x - p.x;
       const dy = target.y - p.y;
       const len = Math.hypot(dx, dy);
-      // Arrive behaviour: ease off near the target instead of orbiting it.
       const desired = len < 4 ? 0 : speed * clamp(len / 52, 0.15, 1);
       const accel = 320 + p.char.pace * 2.1; // ~450-520 sim/s^2, realistic build-up
       steer(p, len > 0 ? (dx / len) * desired : 0, len > 0 ? (dy / len) * desired : 0, accel, dt);
@@ -614,7 +710,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         commentate(`${config.awayClub.name} score. The away end erupts.`);
         if (config.gameMode === 'SURVIVAL') timeLeft = Math.max(1, timeLeft - 10);
       }
-      // Legendary-goal replay: play back the last seconds in slow motion.
       if (snapshots.length > 18) {
         replay = { frames: snapshots.slice(-42), t: 0 };
       }
@@ -779,6 +874,9 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         p.skillT = Math.max(0, p.skillT - dt);
         p.lungeCd = Math.max(0, p.lungeCd - dt);
         p.animT = Math.max(0, p.animT - dt);
+        p.shuffleT = Math.max(0, p.shuffleT - dt);
+        p.stumbleT = Math.max(0, p.stumbleT - dt);
+        p.reactT = Math.max(0, p.reactT - dt);
         p.speedNow = Math.hypot(p.vx, p.vy);
         p.runPhase += dt * (4 + p.speedNow * 0.055);
       }
@@ -876,24 +974,29 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       // --- controlled player movement (with skill-burst momentum) ---
       if (sprinting && aimLen > 0.1) tendencies.sprint += dt;
       const paceMul = 0.9 + me.char.pace / 520;
-      const baseSpeed = (ball.owner === me ? 117 : 131) * paceMul * (beastT > 0 ? 1.16 : 1) * (clutchOn ? 1.05 : 1) * (1 + momentumVal / 900);
-      const speed = sprinting ? baseSpeed * 1.38 : baseSpeed;
+      const hasBall = ball.owner === me;
+      const jogSpeed = (hasBall ? 112 : 128) * paceMul * (beastT > 0 ? 1.14 : 1) * (clutchOn ? 1.05 : 1) * (1 + momentumVal / 900);
+      // Analogue tiers: feather = walk, mid tilt = jog, full tilt = run,
+      // SPRINT button = true sprint (slower with ball than without).
+      const tier = aimLen <= 0.3 ? 0.34 + aimLen * 0.9
+        : aimLen <= 0.72 ? 0.61 + (aimLen - 0.3) * 0.93
+        : 1 + (aimLen - 0.72) * 0.42;
+      const speed = sprinting
+        ? jogSpeed * (hasBall ? 1.3 : 1.42)
+        : jogSpeed * tier;
       if (me.skillT > 0) {
         // Skill burst keeps its momentum, bleeding off through drag.
         const drag = Math.pow(0.16, dt);
         me.vx *= drag; me.vy *= drag;
         if (aimLen > 0.08) steer(me, aim.x * speed, aim.y * speed, 300, dt);
       } else if (aimLen > 0.08 && me.lungeCd <= 0) {
-        // Analogue magnitude = target speed; reversing direction costs time
-        // (turn rate), sprinting wide turns are heavier than close control.
         const curSpeed = Math.hypot(me.vx, me.vy);
         const align = curSpeed > 30 ? (me.vx * aim.x + me.vy * aim.y) / curSpeed : 1;
         const turnFactor = clamp(0.34 + align * 0.66, 0.2, 1);
-        const accel = (ball.owner === me ? 455 : 545) * turnFactor * (sprinting ? 0.74 : 1);
+        const accel = (hasBall ? 430 : 520) * turnFactor * (sprinting ? 0.72 : 1) * (aimLen < 0.3 ? 0.72 : 1);
         steer(me, aim.x * speed, aim.y * speed, accel, dt);
       } else {
-        // Plant and stop: strong but finite deceleration, no ice-skating.
-        steer(me, 0, 0, me.lungeCd > 0 ? 400 : 830, dt);
+        steer(me, 0, 0, me.lungeCd > 0 ? 380 : 760, dt);
       }
 
       // --- home teammates AI ---
@@ -919,12 +1022,26 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           moveToward(p, rush ? ball : { x: 54, y: clamp(ball.y, GOAL_TOP - 6, GOAL_BOTTOM + 6) }, rush ? 136 : 126, dt);
           return;
         }
+        const looseChaser = !ball.owner ? nearest(home.slice(1), ball) : undefined;
+        if (p === looseChaser && dist(p, ball) > 26) {
+          moveToward(p, { x: ball.x + ball.vx * 0.16, y: ball.y + ball.vy * 0.16 }, 132, dt);
+          return;
+        }
         const push = homeHasBall ? (p.role === 'FWD' ? 150 : p.role === 'MID' ? 95 : 45) : 0;
-        const target = {
-          x: clamp(p.home.x + (ball.x - W / 2) * 0.24 + push, 40, W - 60),
-          y: clamp(p.home.y + (ball.y - H / 2) * 0.2, 36, H - 36),
-        };
-        moveToward(p, target, 110, dt);
+        let tx = p.home.x + (ball.x - W / 2) * 0.24 + push;
+        let ty = p.home.y + (ball.y - H / 2) * 0.2;
+        if (homeHasBall && ball.owner) {
+          // Create a passing option: stretch into the open lane on your
+          const side = p.home.y < H / 2 ? -1 : 1;
+          const laneY = clamp(ball.owner.y + side * (118 + (p.role === 'FWD' ? 34 : 0)), 48, H - 48);
+          const laneX = clamp(ball.owner.x + (p.role === 'FWD' ? 150 : p.role === 'MID' ? 72 : -58), 70, W - 70);
+          const open = Math.min(...away.slice(1).map((d) => dist(d, { x: laneX, y: laneY })));
+          const wgt = clamp(open / 150, 0.25, 0.82);
+          tx = tx * (1 - wgt) + laneX * wgt;
+          ty = ty * (1 - wgt) + laneY * wgt;
+          if (dist(p, ball.owner) < 92) tx -= 46; // don't crowd the carrier
+        }
+        moveToward(p, { x: clamp(tx, 40, W - 60), y: clamp(ty, 36, H - 36) }, homeHasBall ? 118 : 110, dt);
       });
 
       // --- away AI ---
@@ -963,14 +1080,30 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           const sprintHeavy = tendencies.play > 12 && tendencies.sprint / Math.max(1, tendencies.play) > 0.22;
           const skillHeavy = tendencies.skill >= 4;
           const waveBoost = config.gameMode === 'SURVIVAL' ? (wave - 1) * 5 : 0;
-          const pressTarget = sprintHeavy && ball.owner
-            ? { x: ball.owner.x + 46, y: ball.owner.y } // drop goal-side vs sprinters
-            : skillHeavy && ball.owner && dist(p, ball.owner) < 62
-              ? { x: p.x, y: p.y } // jockey, don't dive in vs skillers
-              : (ball.owner ?? ball);
-          moveToward(p, pressTarget, diff.aiSpeed + 12 + waveBoost, dt);
+          let pressTarget: Vec;
+          let pressSpeed = diff.aiSpeed + 12 + waveBoost;
+          if (!ball.owner) {
+            pressTarget = { x: ball.x + ball.vx * 0.15, y: ball.y + ball.vy * 0.15 };
+          } else if (ball.owner.team === 'HOME') {
+            // Jockey goal-side at arm's length instead of diving in:
+            const c = ball.owner;
+            const gx = c.x + 44; // goal-side (their goal is right)
+            const gy = c.y + clamp(p.y - c.y, -34, 34);
+            const gap = dist(p, c);
+            pressTarget = gap > 86
+              ? { x: gx, y: gy }
+              : { x: gx + (sprintHeavy ? 22 : 0), y: gy };
+            pressSpeed = gap > 110 ? diff.aiSpeed + 18 + waveBoost
+              : gap > 58 ? diff.aiSpeed * 0.92
+              : Math.max(58, Math.hypot(c.vx, c.vy) * 0.96); // mirror carrier
+            if (skillHeavy && gap < 62) pressSpeed *= 0.82;
+          } else {
+            pressTarget = { x: p.home.x, y: p.home.y };
+          }
+          moveToward(p, pressTarget, pressSpeed, dt);
           // AI tackle attempt
-          if (ball.owner === me && dist(p, me) < 34 && me.skillT <= 0 && Math.random() < dt * diff.aiTackle * 1.5) {
+          const carrierVulnerable = dist(me, ball) > 24 || Math.hypot(me.vx, me.vy) < 62 || me.shuffleT > 0;
+          if (ball.owner === me && dist(p, me) < 36 && me.skillT <= 0 && carrierVulnerable && Math.random() < dt * diff.aiTackle * 1.35) {
             p.tackleT = 0.38;
             const dx = me.x - p.x; const dy = me.y - p.y;
             const d = Math.hypot(dx, dy) || 1;
@@ -983,17 +1116,31 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
               ball.owner = p;
             }
             ball.lastTouch = 'AWAY'; ball.shotBy = null;
-            me.vx *= 0.5; me.vy *= 0.5;
+            me.vx *= 0.5; me.vy *= 0.5; me.stumbleT = 0.45; me.reactT = 0.7;
             setMessage(`${p.char.name} steals it!`);
             sound.tackle();
           }
         } else {
           const drop = ball.owner?.team === 'HOME' ? -55 : 30;
           const passBias = tendencies.passUp > tendencies.passDown + 2 ? -34 : tendencies.passDown > tendencies.passUp + 2 ? 34 : 0;
+          let ax = p.home.x + (ball.x - W / 2) * 0.22 + drop;
+          let ay = p.home.y + (ball.y - H / 2) * 0.18 + passBias;
+          if (ball.owner?.team === 'AWAY') {
+            const side = p.home.y < H / 2 ? -1 : 1;
+            ax = ax * 0.45 + clamp(ball.owner.x - (p.role === 'FWD' ? 130 : 55), 60, W - 60) * 0.55;
+            ay = ay * 0.45 + clamp(ball.owner.y + side * 112, 48, H - 48) * 0.55;
+          } else if (ball.owner?.team === 'HOME') {
+            // Mark the nearest home runner goal-side.
+            const mark = nearest(home.slice(1), p, ball.owner);
+            if (mark && dist(p, mark) < 190) {
+              ax = ax * 0.55 + (mark.x + 30) * 0.45;
+              ay = ay * 0.55 + mark.y * 0.45;
+            }
+          }
           moveToward(p, {
-            x: clamp(p.home.x + (ball.x - W / 2) * 0.22 + drop, 60, W - 40),
-            y: clamp(p.home.y + (ball.y - H / 2) * 0.18 + passBias, 36, H - 36),
-          }, diff.aiSpeed * 0.82 + (config.gameMode === 'SURVIVAL' ? (wave - 1) * 4 : 0), dt);
+            x: clamp(ax, 60, W - 40),
+            y: clamp(ay, 36, H - 36),
+          }, diff.aiSpeed * 0.84 + (config.gameMode === 'SURVIVAL' ? (wave - 1) * 4 : 0), dt);
         }
       });
 
@@ -1003,26 +1150,36 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       if (ball.owner) {
         const o = ball.owner;
         const oSpeed = Math.hypot(o.vx, o.vy);
-        // Touch direction: input for you, velocity/heading for AI carriers.
         let dirx: number = o.face; let diry = 0;
         if (o === me && aimLen > 0.1) { dirx = aim.x; diry = aim.y; }
         else if (oSpeed > 24) { dirx = o.vx / oSpeed; diry = o.vy / oSpeed; }
-        // Sprinting knocks it further ahead (heavier touch, easier to steal);
         // close control keeps it tight. Ball chases the touch point with
         // spring physics so turns and stops look natural.
-        const knock = o === me && sprinting ? 19 : oSpeed > 150 ? 16 : 13;
-        const tx = o.x + dirx * knock;
-        const ty = o.y + diry * knock;
-        const spring = o.skillT > 0 ? 15 : 12.5;
-        ball.vx += ((tx - ball.x) * spring + o.vx - ball.vx) * Math.min(1, dt * 14);
-        ball.vy += ((ty - ball.y) * spring + o.vy - ball.vy) * Math.min(1, dt * 14);
+        // Touches land on stride beats: ball rolls ahead, then is met by
+        // the far side from the nearest opponent.
+        const strideBeat = 0.5 + 0.5 * Math.sin(o.runPhase * 2);
+        const baseKnock = o === me && sprinting ? 21 : oSpeed > 150 ? 17 : oSpeed > 82 ? 13.5 : 10.5;
+        const knock = baseKnock * (0.82 + strideBeat * 0.34);
+        const footSide = Math.sin(o.runPhase) >= 0 ? 1 : -1;
+        let tx = o.x + dirx * knock - diry * footSide * 4.5;
+        let ty = o.y + diry * knock + dirx * footSide * 4.5;
+        const opp = nearest(o.team === 'HOME' ? away.slice(1) : home.slice(1), o);
+        if (opp && dist(opp, o) < 74) {
+          const awayFromOpp = Math.atan2(o.y - opp.y, o.x - opp.x);
+          tx += Math.cos(awayFromOpp) * 6;
+          ty += Math.sin(awayFromOpp) * 6;
+        }
+        const spring = o.skillT > 0 ? 16 : 13.5;
+        const blend = Math.min(1, dt * (oSpeed > 140 ? 11 : 15));
+        ball.vx += ((tx - ball.x) * spring + o.vx - ball.vx) * blend;
+        ball.vy += ((ty - ball.y) * spring + o.vy - ball.vy) * blend;
         ball.x += ball.vx * dt;
         ball.y += ball.vy * dt;
         ball.z = 0; ball.vz = 0;
         ball.spin += oSpeed * dt * 0.04;
         if (ball.trail.length) ball.trail.length = 0;
         // Heavy touch at full sprint can run away from you.
-        if (dist(o, ball) > 42 && o.skillT <= 0) {
+        if (dist(o, ball) > 46 && o.skillT <= 0) {
           ball.owner = null; ball.shotBy = null;
           setMessage('Heavy touch — ball runs loose!');
         }
@@ -1041,7 +1198,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
           ball.z = 0;
           ball.vz = impact > 90 ? impact * 0.44 : 0;
           if (impact > 90) { ball.vx *= 0.84; ball.vy *= 0.84; } // bounce scrub
-          // Rolling resistance: linear + quadratic, lower on a wet pitch.
           const spd = Math.hypot(ball.vx, ball.vy);
           if (spd > 0) {
             const decel = (config.weather === 'RAIN' ? 105 : 165) + spd * 0.3;
@@ -1139,7 +1295,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
             }
             break intercept;
           }
-          // First touch: slow balls stick, driven balls need control skill
           // and a body shape facing the pass, else they deflect away.
           const controlSkill = (p.char.pass + p.char.flair) / 2;
           const facing = ballSpeed > 1
@@ -1169,8 +1324,6 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         }
       }
     };
-
-    // ---------------- drawing (Three.js 3D renderer) ----------------
     const draw = (now: number) => {
       if (!renderer) return;
       let replayFrame = null;
@@ -1179,7 +1332,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         replayFrame = replay.frames[idx]!;
       }
       renderer.render({
-        home, away, ball, controlled, chargePower, celebrate, beastT, now,
+        home, away, ball, controlled, chargePower, celebrate, beastT, now, cameraMode: settingsRef.current.camera,
         replayFrame, confetti,
       });
     };
@@ -1220,6 +1373,36 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       } else {
         ball.rx = ball.x; ball.ry = ball.y; ball.rz = ball.z;
       }
+      if (renderer && settingsRef.current.quality !== appliedQuality) {
+        appliedQuality = settingsRef.current.quality;
+        renderer.setQuality(appliedQuality);
+        renderer.resize(canvas);
+      }
+      minimapTick += frameDt;
+      if (settingsRef.current.minimap && minimapTick > 0.08) {
+        minimapTick = 0;
+        const mc = minimapRef.current;
+        const g = mc?.getContext('2d');
+        if (mc && g) {
+          const mw = mc.width; const mh = mc.height;
+          g.clearRect(0, 0, mw, mh);
+          g.fillStyle = 'rgba(8,32,20,.82)'; g.fillRect(0, 0, mw, mh);
+          g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.4;
+          g.strokeRect(5, 5, mw - 10, mh - 10);
+          g.beginPath(); g.moveTo(mw / 2, 5); g.lineTo(mw / 2, mh - 5); g.stroke();
+          g.beginPath(); g.arc(mw / 2, mh / 2, mh * 0.2, 0, Math.PI * 2); g.stroke();
+          g.strokeRect(5, mh * 0.28, mw * 0.13, mh * 0.44);
+          g.strokeRect(mw - 5 - mw * 0.13, mh * 0.28, mw * 0.13, mh * 0.44);
+          const dot = (x: number, y: number, color: string, r: number, ring = false) => {
+            const cx = 5 + (x / W) * (mw - 10); const cy = 5 + (y / H) * (mh - 10);
+            if (ring) { g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.beginPath(); g.arc(cx, cy, r + 2.4, 0, Math.PI * 2); g.stroke(); }
+            g.fillStyle = color; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+          };
+          away.forEach((pl) => dot(pl.rx, pl.ry, config.awayClub.accent, 3.4));
+          home.forEach((pl, i) => dot(pl.rx, pl.ry, config.homeClub.accent, i === controlled ? 4.2 : 3.4, i === controlled));
+          dot(ball.rx, ball.ry, '#ffffff', 3);
+        }
+      }
       draw(nowMs);
       raf = requestAnimationFrame(tick);
     };
@@ -1244,9 +1427,11 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
     let dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
-    const dead = 0.14;
-    inputRef.current.x = Math.abs(dx) < dead ? 0 : dx;
-    inputRef.current.y = Math.abs(dy) < dead ? 0 : dy;
+    const dead = 0.12;
+    const mag = Math.min(1, len);
+    const scaled = mag <= dead ? 0 : (mag - dead) / (1 - dead);
+    inputRef.current.x = mag > 0 ? (dx / (mag || 1)) * scaled : 0;
+    inputRef.current.y = mag > 0 ? (dy / (mag || 1)) * scaled : 0;
     setJoyKnob({ x: dx, y: dy, active: true });
   };
   const joyEnd = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1257,17 +1442,35 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
     setJoyKnob({ x: 0, y: 0, active: false });
   };
 
-  const holdBtn = (down: () => void, up?: () => void) => ({
+  const holdBtn = (name: string, down: () => void, up?: () => void) => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setPressed((prev) => ({ ...prev, [name]: true }));
       sound.unlock();
       down();
     },
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => { e.preventDefault(); up?.(); },
-    onPointerLeave: () => up?.(),
-    onPointerCancel: () => up?.(),
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      setPressed((prev) => ({ ...prev, [name]: false }));
+      up?.();
+    },
+    onPointerCancel: () => {
+      setPressed((prev) => ({ ...prev, [name]: false }));
+      up?.();
+    },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
+  const btnCls = (name: string, extra: string) =>
+    `touch-btn ${extra}${pressed[name] ? ' btn-pressed' : ''}`;
+  const cycleCamera = () => {
+    const order: CameraMode[] = ['BROADCAST', 'CLOSE', 'BEHIND'];
+    const next = order[(order.indexOf(settings.camera) + 1) % order.length]!;
+    onSettings({ ...settings, camera: next });
+    setMessage(`📷 Camera: ${next === 'BEHIND' ? 'BEHIND PLAYER' : next}`);
+    sound.unlock(); sound.click();
+  };
+  cycleCameraRef.current = cycleCamera;
 
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const result = score.home > score.away ? 'VICTORY' : score.home < score.away ? 'DEFEAT' : 'DRAW';
@@ -1289,8 +1492,13 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
             aria-label={muted ? 'Unmute sound' : 'Mute sound'}>{muted ? '🔇' : '🔊'}</button>
           <button type="button" className="icon-action" onClick={() => setPausedBoth(!paused)}
             aria-label={paused ? 'Resume' : 'Pause'}>{paused ? '▶' : '⏸'}</button>
+          <button type="button" className="icon-action" onClick={cycleCamera}
+            aria-label={`Camera: ${settings.camera}. Tap to change`}>📷</button>
+          <button type="button" className="icon-action"
+            onClick={() => { setPausedBoth(true); setSettingsOpen(true); }}
+            aria-label="Open settings">⚙️</button>
           <button type="button" className="icon-action" onClick={onFullscreen}
-            aria-label="Enter fullscreen landscape">⛶</button>
+            aria-label="Toggle fullscreen landscape">⛶</button>
           <button type="button" className="ghost-btn" onClick={onExit}>EXIT MATCH</button>
         </div>
       </div>
@@ -1299,6 +1507,11 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         <canvas ref={canvasRef} className="game-canvas" width={VIEW_W} height={VIEW_H}
           aria-label="5v5 football match in a floodlit stadium" />
         {banner && !paused && !finished && <div className="match-banner" key={banner + String(score.home) + String(score.away)}>{banner}</div>}
+
+        {settings.minimap && (
+          <canvas ref={minimapRef} className="minimap" width={196} height={118}
+            aria-label="Minimap: your team, opponents and ball" />
+        )}
 
         {/* touch / mouse controls overlay */}
         <div
@@ -1323,18 +1536,23 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
         </div>
 
         <div className="touch-actions">
-          <button type="button" className="touch-btn btn-switch" {...holdBtn(() => actionsRef.current?.switchPlayer())}>SWITCH</button>
-          <button type="button" className="touch-btn btn-skill" {...holdBtn(() => actionsRef.current?.skill())}>SKILL</button>
-          <button type="button" className="touch-btn btn-through" {...holdBtn(() => actionsRef.current?.through())}>THROUGH</button>
-          <button type="button" className="touch-btn btn-sprint"
-            {...holdBtn(() => { inputRef.current.sprint = true; }, () => { inputRef.current.sprint = false; })}>SPRINT</button>
-          <button type="button" className="touch-btn btn-pass" {...holdBtn(() => actionsRef.current?.pass())}>PASS / TACKLE</button>
-          <button type="button" className="touch-btn btn-finesse" {...holdBtn(() => actionsRef.current?.finesse())}>FINESSE</button>
-          <button type="button" className="touch-btn btn-shoot"
-            {...holdBtn(() => actionsRef.current?.shootDown(), () => actionsRef.current?.shootUp())}>SHOOT</button>
+          <button type="button" className={btnCls('switch','btn-switch')} aria-label="Switch player" {...holdBtn('switch', () => actionsRef.current?.switchPlayer())}>SWITCH</button>
+          <button type="button" className={btnCls('skill','btn-skill')} aria-label="Skill move or press" {...holdBtn('skill', () => actionsRef.current?.skill())}>SKILL</button>
+          <button type="button" className={btnCls('through','btn-through')} aria-label="Through ball or pressure" {...holdBtn('through', () => actionsRef.current?.through())}>THROUGH</button>
+          <button type="button" className={btnCls('sprint','btn-sprint')} aria-label="Hold to sprint"
+            {...holdBtn('sprint', () => { inputRef.current.sprint = true; }, () => { inputRef.current.sprint = false; })}>SPRINT<br />&amp; SKILL</button>
+          <button type="button" className={btnCls('pass','btn-pass')} aria-label="Pass or tackle" {...holdBtn('pass', () => actionsRef.current?.pass())}>PASS</button>
+          <button type="button" className={btnCls('finesse','btn-finesse')} aria-label="Finesse shot or chip clearance" {...holdBtn('finesse', () => actionsRef.current?.finesse())}>FINESSE</button>
+          <button type="button" className={btnCls('shoot','btn-shoot')} aria-label="Hold to charge shot, release to shoot"
+            {...holdBtn('shoot', () => actionsRef.current?.shootDown(), () => actionsRef.current?.shootUp())}>SHOOT</button>
         </div>
 
-        {(paused || finished) && (
+        {settingsOpen && (
+          <MatchSettings settings={settings} muted={muted} onChange={onSettings}
+            onToggleMute={() => { sound.unlock(); onToggleMute(); }}
+            onClose={() => { setSettingsOpen(false); if (!finished) setPausedBoth(false); }} />
+        )}
+        {(paused || finished) && !settingsOpen && (
           <div className="match-overlay">
             <h3>{finished ? result : 'PAUSED'}</h3>
             <p>
@@ -1357,6 +1575,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
                 {finished ? 'REMATCH' : 'RESTART'}
               </button>
               {finished && nextLabel && <button type="button" className="primary-btn" onClick={onNextMatch}>{nextLabel}</button>}
+              <button type="button" className="ghost-btn overlay-ghost" onClick={() => setSettingsOpen(true)}>⚙️ SETTINGS / CAMERA</button>
               <button type="button" className="ghost-btn overlay-ghost" onClick={onChangeTeams}>CHANGE TEAMS</button>
               <button type="button" className="ghost-btn overlay-ghost" onClick={onExit}>EXIT</button>
             </div>
@@ -1416,9 +1635,20 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
   const [config, setConfig] = useState<MatchConfig | null>(null);
   const [matchKey, setMatchKey] = useState(0);
   const [muted, setMuted] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    try {
+      const raw = (typeof window === 'undefined' ? null : window.localStorage.getItem('striker5-settings'));
+      return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<GameSettings>) } : DEFAULT_SETTINGS;
+    } catch { return DEFAULT_SETTINGS; }
+  });
+  const updateSettings = (next: GameSettings) => {
+    setSettings(next);
+    sound.setVolume(next.volume);
+    try { window.localStorage.setItem('striker5-settings', JSON.stringify(next)); } catch { /* private mode */ }
+  };
+  useEffect(() => { sound.setVolume(settings.volume); }, [settings.volume, sound]);
   const [progress, setProgress] = useState<Progress>(() => loadProgress());
   const [nextLabel, setNextLabel] = useState<string | null>(null);
-  // Portrait touch devices get a rotate prompt; narrow desktop windows do not.
   const [portraitTouch, setPortraitTouch] = useState(false);
   const [rotateDismissed, setRotateDismissed] = useState(false);
 
@@ -1441,14 +1671,13 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
     };
   }, [fullscreen]);
 
-  // Must be called from a user gesture (kick-off tap / fullscreen button).
-  // iOS Safari: element fullscreen + orientation.lock are largely unsupported,
   // so every step is best-effort and the rotate prompt is the fallback.
   const enterFullscreen = useCallback(async () => {
     const el = shellRef.current;
     if (!el) return;
     try {
-      if (!document.fullscreenElement && el.requestFullscreen) {
+      if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+      if (el.requestFullscreen) {
         await el.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
       }
     } catch { /* unsupported / denied — stay in-page */ }
@@ -1517,7 +1746,6 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
           onExit={exitGame}
           onFullscreen={enterFullscreen}
           onStart={(cfg) => {
-            // Kick-off tap is the user gesture fullscreen/orientation need.
             if (fullscreen) void enterFullscreen();
             setConfig(cfg); setNextLabel(null); setMatchKey((k) => k + 1);
           }}
@@ -1528,6 +1756,8 @@ export default function GameCanvas({ mode, onExit, fullscreen = false }: {
           config={config}
           sound={sound}
           muted={muted}
+          settings={settings}
+          onSettings={updateSettings}
           onToggleMute={toggleMute}
           onExit={exitGame}
           onFullscreen={enterFullscreen}

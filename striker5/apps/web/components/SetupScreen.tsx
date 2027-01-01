@@ -46,25 +46,39 @@ export function SetupScreen({ mode, sound, progress, onStart, onExit, onFullscre
   onExit: () => void;
   onFullscreen: () => void;
 }) {
-  const [homeClub, setHomeClub] = useState<Club>(CLUBS[0]!);
-  const [awayClub, setAwayClub] = useState<Club>(CLUBS[1]!);
+  const [homeClub, setHomeClub] = useState<Club>(() => {
+    try {
+      const id = (typeof window === 'undefined' ? null : window.localStorage.getItem('striker5-club'));
+      return CLUBS.find((c) => c.id === id) ?? CLUBS[0]!;
+    } catch { return CLUBS[0]!; }
+  });
+  const [awayClub, setAwayClub] = useState<Club>(() => CLUBS.find((c) => c.id !== homeClub.id) ?? CLUBS[1]!);
   const [formation, setFormation] = useState<Formation>(FORMATIONS[0]!);
-  const [difficulty, setDifficulty] = useState<Difficulty>('PRO');
+  const [difficulty, setDifficulty] = useState<Difficulty>(mode.includes('RANKED') ? 'WORLD CLASS' : 'PRO');
   const [squadIds, setSquadIds] = useState<string[]>(['go', 'daichi', 'mika', 'kaito', 'renji']);
   const [gameMode, setGameMode] = useState<GameMode>(() =>
     (GAME_MODES.some((m) => m.id === mode) ? (mode as GameMode) : 'QUICK'));
   const [weather, setWeather] = useState<Weather>('CLEAR');
   const [archetype, setArchetype] = useState<Archetype>('DEVOURER');
+  const [notice, setNotice] = useState('');
   const level = levelFromXp(progress.xp);
   const daily = dailyChallenge();
 
   const toggleChar = (id: string) => {
     sound.unlock(); sound.click();
-    setSquadIds((prev) => {
-      if (prev.includes(id)) return prev.filter((x) => x !== id);
-      if (prev.length >= 5) return prev;
-      return [...prev, id];
-    });
+    const name = CHARACTERS.find((c) => c.id === id)?.name ?? 'Player';
+    if (squadIds.includes(id)) {
+      setSquadIds(squadIds.filter((x) => x !== id));
+      setNotice(`${name} removed — pick ${5 - (squadIds.length - 1)} more.`);
+    } else if (squadIds.length >= 5) {
+      // Full five: swap out the last pick instead of a dead tap.
+      const replaced = CHARACTERS.find((c) => c.id === squadIds[4])?.name ?? 'last pick';
+      setSquadIds([...squadIds.slice(0, 4), id]);
+      setNotice(`${name} in, ${replaced} out — five is full, tap a picked player to remove them.`);
+    } else {
+      setSquadIds([...squadIds, id]);
+      setNotice(squadIds.length === 4 ? 'Starting five complete — KICK OFF when ready.' : `${name} added (${squadIds.length + 1}/5).`);
+    }
   };
 
   const squad = squadIds
@@ -91,7 +105,7 @@ export function SetupScreen({ mode, sound, progress, onStart, onExit, onFullscre
           <h2>BUILD YOUR <span>EGOIST FIVE</span></h2>
         </div>
         <div className="game-head-btns">
-          <button type="button" className="icon-action" onClick={onFullscreen} aria-label="Enter fullscreen landscape">⛶</button>
+          <button type="button" className="icon-action" onClick={onFullscreen} aria-label="Toggle fullscreen landscape">⛶</button>
           <button type="button" className="ghost-btn" onClick={onExit}>EXIT</button>
         </div>
       </div>
@@ -220,6 +234,7 @@ export function SetupScreen({ mode, sound, progress, onStart, onExit, onFullscre
         })}
       </div>
 
+      {notice && <p className="setup-notice" role="status">{notice}</p>}
       <div className="setup-actions">
         <button type="button" className="primary-btn kickoff-btn" disabled={!ready} onClick={start}>
           {ready ? '⚽ KICK OFF' : `PICK ${5 - squad.length} MORE`}

@@ -135,3 +135,13 @@ export const ARCHETYPES: Array<{ id: Archetype; desc: string; pace: number; shot
   { id: 'WALL', desc: '+TACKLE +PACE', pace: 2, shot: 0, pass: 2, tackle: 8 },
   { id: 'PHANTOM', desc: '+PACE +FLAIR', pace: 8, shot: 3, pass: 0, tackle: 0 },
 ];
+
+
+export type CameraMode = 'BROADCAST' | 'CLOSE' | 'BEHIND';
+export type QualityMode = 'HIGH' | 'BALANCED' | 'PERFORMANCE';
+export type GameSettings = {
+  camera: CameraMode; quality: QualityMode; minimap: boolean; volume: number;
+};
+export const DEFAULT_SETTINGS: GameSettings = {
+  camera: 'BROADCAST', quality: 'BALANCED', minimap: true, volume: 0.9,
+};

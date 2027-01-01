@@ -36,6 +36,8 @@ export type Player = Vec & {
   lungeCd: number;
   animT: number;
   anim: string;
+  heading: number; desiredHeading: number;
+  shuffleT: number; stumbleT: number; reactT: number; touchSide: number;
 };
 
 export type Ball = Vec & {
@@ -75,6 +77,9 @@ export function makeTeam(team: Team, squad: Character[], formation: Formation): 
       runPhase: Math.random() * Math.PI * 2,
       speedNow: 0, kickT: 0, tackleT: 0, diveT: 0, diveDir: 0,
       celebrateT: 0, skillT: 0, lungeCd: 0, animT: 0, anim: '',
+      heading: team === 'HOME' ? 0 : Math.PI,
+      desiredHeading: team === 'HOME' ? 0 : Math.PI,
+      shuffleT: 0, stumbleT: 0, reactT: 0, touchSide: i % 2 ? 1 : -1,
     };
   });
 }
