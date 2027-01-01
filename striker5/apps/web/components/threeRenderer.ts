@@ -238,7 +238,7 @@ export class StrikerRenderer {
   private crowdMat: THREE.ShaderMaterial;
   private rain: THREE.Points | null = null;
   private confettiMesh: THREE.InstancedMesh;
-  private camPos = new THREE.Vector3(0, 33, 56);
+  private camPos = new THREE.Vector3(0, 23, 43);
   private camTarget = new THREE.Vector3(0, 0, 0);
   private lastNow = 0;
   private dummy = new THREE.Object3D();
@@ -253,7 +253,7 @@ export class StrikerRenderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.camera = new THREE.PerspectiveCamera(41, 16 / 9, 0.1, 420);
+    this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 420);
     this.camera.position.copy(this.camPos);
 
     const foggy = config.weather === 'FOG';
@@ -290,12 +290,12 @@ export class StrikerRenderer {
       g.fillStyle = '#b8f34b'; g.fillRect(0, 60, 256, 7);
     });
     this.ballMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.23, 24, 18),
+      new THREE.SphereGeometry(0.31, 24, 18),
       new THREE.MeshStandardMaterial({ map: ballTex, roughness: 0.38 }),
     );
     this.ballMesh.castShadow = true; this.scene.add(this.ballMesh);
     this.ballShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.24, 20),
+      new THREE.CircleGeometry(0.32, 20),
       new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.34, depthWrite: false }),
     );
     this.ballShadow.rotation.x = -Math.PI / 2; this.ballShadow.position.y = 0.02; this.scene.add(this.ballShadow);
@@ -412,18 +412,18 @@ export class StrikerRenderer {
       grad.addColorStop(1, 'rgba(210,235,255,0)'); g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
     });
     for (const [x, z] of [[-58, -42], [58, -42], [-58, 42], [58, 42]] as const) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 34, 8), mat('#334155', 0.7));
-      pole.position.set(x, 17, z); this.scene.add(pole);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.45, 26, 8), mat('#334155', 0.7));
+      pole.position.set(x, 13, z); this.scene.add(pole);
       const head = new THREE.Mesh(new THREE.BoxGeometry(6.4, 3.1, 0.5),
         new THREE.MeshStandardMaterial({ color: '#f8fafc', emissive: '#ffffff', emissiveIntensity: 2.4 }));
-      head.position.set(x, 34.5, z); head.lookAt(0, 0, 0); this.scene.add(head);
+      head.position.set(x, 26.5, z); head.lookAt(0, 0, 0); this.scene.add(head);
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, opacity: 0.85 }));
-      glow.scale.set(17, 17, 1); glow.position.set(x, 34.5, z); this.scene.add(glow);
+      glow.scale.set(17, 17, 1); glow.position.set(x, 26.5, z); this.scene.add(glow);
     }
   }
 
   private buildCrowd(): THREE.ShaderMaterial {
-    const COUNT = 9500;
+    const COUNT = 15000;
     const pos = new Float32Array(COUNT * 3);
     const col = new Float32Array(COUNT * 3);
     const phase = new Float32Array(COUNT);
@@ -460,7 +460,7 @@ export class StrikerRenderer {
           float wave = sin(uTime * (2.2 + uExcite * 5.0) + aPhase + position.x * 0.14);
           p.y += max(0.0, wave) * (0.08 + uExcite * 0.5);
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
-          gl_PointSize = (150.0 * uPixelRatio) / max(1.0, -mv.z);
+          gl_PointSize = (270.0 * uPixelRatio) / max(1.0, -mv.z);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
@@ -658,7 +658,7 @@ export class StrikerRenderer {
     const finalThird = clamp((Math.abs(wx) - 24) / 24, 0, 1);
     const desired = frame
       ? this.tmpV.set(wx * 0.82, 7.5, 30)
-      : this.tmpV.set(wx * 0.46, 33 - finalThird * 5.5, 57 - finalThird * 8);
+      : this.tmpV.set(wx * 0.52, 23 - finalThird * 4.5, 43 - finalThird * 7);
     this.camPos.x = damp(this.camPos.x, desired.x, 2.6, dt);
     this.camPos.y = damp(this.camPos.y, desired.y, 2.6, dt);
     this.camPos.z = damp(this.camPos.z, desired.z, 2.6, dt);
