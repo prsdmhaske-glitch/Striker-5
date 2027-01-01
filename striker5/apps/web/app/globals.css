@@ -178,3 +178,8 @@
 .rotate-prompt .primary-btn{height:50px;padding:0 24px}
 .rotate-anyway{color:#91a098;padding:10px}
 .play-route .setup-shell .game-head{position:static;background:none;padding:0 0 14px;pointer-events:auto}
+/* Edge-to-edge pitch + sticky kick-off (live-test fixes) */
+.play-route .pitch-wrap{position:absolute;inset:0}
+.play-route .pitch-wrap .game-canvas{width:100vw;height:100dvh;aspect-ratio:auto}
+.play-route .setup-actions{position:sticky;bottom:0;z-index:6;margin:24px -22px -22px;padding:14px 22px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#10171800,#101718 32%)}
+.play-route .match-overlay{z-index:8}

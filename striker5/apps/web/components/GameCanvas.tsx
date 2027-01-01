@@ -1435,7 +1435,7 @@ function Match({ config, sound, muted, onToggleMute, onExit, onFullscreen, onCha
       <div className="pitch-wrap">
         <canvas ref={canvasRef} className="game-canvas" width={VIEW_W} height={VIEW_H}
           aria-label="5v5 football match in a floodlit stadium" />
-        {banner && <div className="match-banner" key={banner + String(score.home) + String(score.away)}>{banner}</div>}
+        {banner && !paused && !finished && <div className="match-banner" key={banner + String(score.home) + String(score.away)}>{banner}</div>}
 
         {/* touch / mouse controls overlay */}
         <div
