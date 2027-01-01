@@ -124,3 +124,57 @@
 .rewards-line{color:#fbbf24}
 .match-overlay{overflow-y:auto}
 @media(max-width:640px){.btn-finesse{width:52px;height:52px;right:140px;bottom:6px}.progress-board{margin-left:0}}
+
+/* ===== Full-screen gameplay route (/play) ===== */
+.play-route{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden;background:#04090a}
+.play-shell{position:relative;width:100%;height:100dvh;overflow:hidden;background:#04090a}
+.play-shell:fullscreen{width:100%;height:100%}
+.play-route .game-shell{margin:0;border:0;box-shadow:none}
+/* Setup: full-viewport, scrollable, no website chrome */
+.play-route .setup-shell{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:max(16px,env(safe-area-inset-top)) max(22px,env(safe-area-inset-right)) max(22px,env(safe-area-inset-bottom)) max(22px,env(safe-area-inset-left))}
+/* Match: pitch fills the screen, HUD floats over it */
+.play-route .game-shell:not(.setup-shell){height:100dvh;padding:0;display:flex;flex-direction:column;background:#04090a}
+.play-route .pitch-wrap{flex:1;min-height:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,#0d2018,#04090a 78%)}
+.play-route .pitch-wrap .game-canvas{width:min(100vw,calc(100dvh * 1.5));height:min(100dvh,calc(100vw / 1.5));aspect-ratio:3/2;border:0}
+.play-route .game-head{position:absolute;top:0;left:0;right:0;z-index:4;margin:0;padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 8px calc(14px + env(safe-area-inset-left));background:linear-gradient(180deg,#04090acc,#04090a00);pointer-events:none}
+.play-route .game-head .game-head-btns,.play-route .game-head button{pointer-events:auto}
+.play-route .game-head h2{font-size:clamp(17px,3.2vw,30px);text-shadow:0 2px 10px #000}
+.play-route .game-clock{font-size:clamp(20px,3.4vw,32px);text-shadow:0 2px 10px #000}
+.play-route .icon-action{background:#0d1712a6;border-color:#ffffff33;backdrop-filter:blur(4px)}
+.play-route .game-head .ghost-btn{background:#0d1712a6;border:1px solid #ffffff33;padding:10px 12px;backdrop-filter:blur(4px)}
+/* Transparent corner controls, safe-area aware */
+.play-route .joystick{left:calc(16px + env(safe-area-inset-left));bottom:calc(30px + env(safe-area-inset-bottom));background:radial-gradient(circle,#ffffff10 0 58%,#ffffff05 59% 100%);border-color:#ffffff2b;backdrop-filter:blur(2px)}
+.play-route .touch-actions{right:calc(12px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom))}
+.play-route .touch-btn{background:#0d171299;border-color:#ffffff2e;backdrop-filter:blur(3px)}
+.play-route .btn-shoot{background:#b8f34bc9}
+/* Bottom-centre HUD strip over the pitch, never blocking corners */
+.play-route .game-hud{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(6px + env(safe-area-inset-bottom));z-index:4;margin:0;padding:6px 14px;background:#04090a99;border:1px solid #ffffff1f;border-radius:10px;backdrop-filter:blur(5px);flex-wrap:nowrap;max-width:min(680px,52vw)}
+.play-route .game-hud .game-message{min-width:0;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.play-route .hud-track{width:84px}
+.play-route .commentary{position:absolute;left:50%;transform:translateX(-50%);top:calc(58px + env(safe-area-inset-top));z-index:4;margin:0;padding:4px 14px;background:#04090a80;border-radius:999px;font-size:11.5px;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.play-route .live-stats,.play-route .controls-hint{display:none}
+/* Short landscape phones: shrink controls + HUD */
+@media (max-height:500px){
+  .play-route .joystick{width:104px;height:104px;bottom:calc(18px + env(safe-area-inset-bottom))}
+  .play-route .touch-actions{width:168px;height:168px;bottom:calc(14px + env(safe-area-inset-bottom))}
+  .play-route .btn-shoot{width:72px;height:72px}.play-route .btn-pass{width:66px;height:66px;right:80px}
+  .play-route .btn-through{width:60px;height:60px;bottom:80px}.play-route .btn-sprint{width:54px;height:54px;right:72px;bottom:76px}
+  .play-route .btn-skill{width:50px;height:50px;right:132px;bottom:64px}.play-route .btn-switch{width:50px;height:50px;right:122px;bottom:120px}
+  .play-route .btn-finesse{width:52px;height:52px;right:140px;bottom:6px}
+  .play-route .game-hud{display:none}
+  .play-route .commentary{top:calc(48px + env(safe-area-inset-top))}
+}
+/* Portrait touch: pitch letterboxes, controls stay reachable */
+@media (orientation:portrait){
+  .play-route .game-hud{max-width:94vw;bottom:calc(196px + env(safe-area-inset-bottom))}
+  .play-route .hud-bars{display:none}
+}
+/* Rotate-device prompt */
+.rotate-prompt{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:28px;background:#04090ae8;backdrop-filter:blur(6px)}
+.rotate-phone{font-size:64px;animation:rotate-nudge 1.6s ease-in-out infinite}
+@keyframes rotate-nudge{0%,100%{transform:rotate(0)}50%{transform:rotate(90deg)}}
+.rotate-prompt h2{font:900 clamp(30px,8vw,46px) var(--font-head);letter-spacing:2px;margin:0;color:var(--green)}
+.rotate-prompt p{color:#c8d4cb;font-size:13px;line-height:1.65;max-width:340px;margin:0}
+.rotate-prompt .primary-btn{height:50px;padding:0 24px}
+.rotate-anyway{color:#91a098;padding:10px}
+.play-route .setup-shell .game-head{position:static;background:none;padding:0 0 14px;pointer-events:auto}

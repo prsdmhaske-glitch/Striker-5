@@ -1,6 +1,6 @@
 'use client';
 import { useState, type CSSProperties } from 'react';
-import GameCanvas from '../components/GameCanvas';
+import { useRouter } from 'next/navigation';
 import { Activity, Award, ChevronRight, CirclePlay, Crown, Flame, Gamepad2, Globe2, Menu, Shield, ShoppingBag, Swords, Users, X } from 'lucide-react';
 
 const clubs = [
@@ -14,8 +14,8 @@ export default function Home() {
   const [mode, setMode] = useState('QUICK MATCH');
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState('');
-  const [playing, setPlaying] = useState(false);
-  const start = () => { setActive('PLAY'); setPlaying(true); setToast(''); window.setTimeout(()=>document.getElementById('match')?.scrollIntoView({ behavior:'smooth', block:'start' }), 50); };
+  const router = useRouter();
+  const start = () => { setActive('PLAY'); setToast(''); router.push(`/play?mode=${encodeURIComponent(mode)}`); };
   return <main className="shell">
     <header className="topbar">
       <button className="mobile-menu icon-btn" onClick={()=>setMenuOpen(!menuOpen)} aria-label="Toggle navigation">{menuOpen?<X/>:<Menu/>}</button>
@@ -28,7 +28,6 @@ export default function Home() {
       <div className="hero-art"><div className="stadium-glow"/><div className="pitch-lines"><div className="center-circle"/><div className="half-line"/><div className="box left-box"/><div className="box right-box"/></div><div className="player p1">S5</div><div className="player p2">S5</div><div className="player p3">S5</div><div className="ball">⚽</div><div className="art-caption"><b>5v5</b><span>THE NEW<br/>FOOTBALL</span></div></div>
       <div className="hero-index">01 <span>/</span> 07</div>
     </section>
-    {playing && <div id="match"><GameCanvas mode={mode} onExit={()=>setPlaying(false)} /></div>}
     <section className="content-grid">
       <div className="main-column">
         <div className="section-head"><div><div className="eyebrow">MATCH CENTRE</div><h2>CHOOSE YOUR <em>BATTLE.</em></h2></div><span className="live-tag"><i/> SEASON ZERO</span></div>
